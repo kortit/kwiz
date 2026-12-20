@@ -21,7 +21,7 @@ flowchart LR
   B <-->|"WebSocket: the game<br>HTTPS: sign-in, wake-up"| G["Game server<br>Container Apps, 0 or 1 copy"]
   G -->|managed identity| C[("Cosmos DB<br>free tier")]
   G <-->|sign-in| O["Google, Microsoft, Discord"]
-  H["GitHub Actions"] -->|deploys| S
+  H["GitHub"] -->|server image| S
   H -->|deploys| G
 ```
 
@@ -40,8 +40,8 @@ flowchart LR
 | Language | **TypeScript everywhere**, Node 24 | Message types and rules are shared by browser and server. |
 | Frontend | **Vite + Preact**, plain CSS | The bistro page is already plain HTML/CSS/JS. Preact handles the changing parts (card, scores, lobby) and weighs very little. |
 | Server | **Node's own HTTP server + `ws`** | One health page and one WebSocket need no framework. A game framework such as Colyseus adds state syncing we don't need. |
-| Container image | **Azure Container Registry, Basic** for now | About €4.60/month, the only standing cost. GitHub's registry is free but means publishing the code, which hasn't been decided. The image holds no questions and no secrets. |
-| Infrastructure | **Bicep + `tools/deploy.sh`** | Repeatable from a signed-in PC. GitHub Actions can run the same script once the code is pushed. |
+| Container image | **GitHub Container Registry, public** | Free. GitHub tests each push to `main` and builds the image, tagged with the commit. It holds no questions and no secrets. |
+| Infrastructure | **Bicep + `tools/deploy.sh`** | Repeatable from a signed-in PC, always from a pushed commit. GitHub has no access to Azure. |
 | Region | **France Central**; East US 2 for Static Web Apps | Close to French players. Static Web Apps isn't offered in France Central and West Europe refuses new customers. Its files are served worldwide and hold no player data. |
 
 **The free tier must be switched on when the Cosmos account is created.** It can't be added later, and there is one per subscription.
@@ -117,10 +117,10 @@ Live prices for France Central, checked on 2026-12-19, before tax.
 
 | Situation | Cost per month |
 |---|---|
-| Nobody plays | **about €4.60**, for the image registry. €0 once the image moves to GitHub |
-| Server awake up to about 200 hours (6–7 h a day) | **nothing more**, within the monthly free grant |
+| Nobody plays | **€0** |
+| Server awake up to about 200 hours (6–7 h a day) | **€0**, within the monthly free grant |
 | Each hour awake beyond that | about **€0.025** |
-| Worst case: awake all month | about **€13** more, so under €0.60 a day in all |
+| Worst case: awake all month | about **€13**, so under €0.45 a day |
 
 These assume the subscription's free grants aren't used by another project, and that logs stay within their free allowance
 (capped at 0.1 GB a day). A budget alert emails the subscription owner at €7.50 and €15 a month. It warns, but doesn't stop anything.
@@ -150,7 +150,7 @@ keeps its `azurestaticapps.net` address.
 | Rules, with tests | Sign-in (needs an app registered with Google), then the public queue |
 | Private rooms, solo practice, reconnection | Profiles, history, questions already seen |
 | Questions in Cosmos, deployment script | Screen to moderate reports and alias candidates |
-| Robot players for testing | Load test, GitHub Actions |
+| Robot players for testing | Load test |
 
 ```
 apps/web         bistro UI
@@ -167,7 +167,6 @@ Robots: `node tools/bots.mjs <code> 3`.
 ## 11. Still to decide
 
 1. The question base's licence, before sharing the game beyond friends.
-2. Publishing the code on GitHub, which would also remove the registry's cost.
 
 ## Sources
 

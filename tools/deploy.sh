@@ -1,25 +1,29 @@
 #!/usr/bin/env bash
-# Checks, builds and puts Kwiz online. Needs `az login`. Usage: bash tools/deploy.sh
+# Puts the pushed version of Kwiz online. Needs `az login` and `gh auth login`. Usage: bash tools/deploy.sh
+# GitHub tests each push and builds its server image; this script waits for that image.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export MSYS_NO_PATHCONV=1 PYTHONIOENCODING=utf-8 PYTHONUTF8=1
 GROUP=kwiz-rg
-TAG=$(date -u +%Y%m%d-%H%M%S)
+if [ -n "$(git status --porcelain)" ]; then echo "Commit your changes first."; exit 1; fi
+SHA=$(git rev-parse HEAD)
+git fetch -q origin main
+if [ "$SHA" != "$(git rev-parse origin/main)" ]; then echo "Push to main first (or pull)."; exit 1; fi
+NAME="kwiz-${SHA:0:7}-$(date -u +%H%M%S)"
 
-npx tsc --noEmit
-npx vitest run
-npm run -s build:server
-
-echo "== server image $TAG"
-REGISTRY=$(az acr list -g $GROUP --query '[0].name' -o tsv)
-rm -rf dist/image && mkdir -p dist/image
-cp dist/server/main.js apps/server/Dockerfile dist/image/
-az acr build -r "$REGISTRY" -t "kwiz-server:$TAG" --platform linux/amd64 --no-logs -o none dist/image
+echo "== server image ${SHA:0:7}"
+for _ in $(seq 30); do
+  RUN=$(gh run list -w image.yml -c "$SHA" --json databaseId --jq '.[0].databaseId // empty')
+  [ -n "$RUN" ] && break
+  sleep 2
+done
+[ -n "$RUN" ] || { echo "GitHub has not started building this version."; exit 1; }
+gh run watch "$RUN" --exit-status -i 5 > /dev/null || { echo "The build failed: gh run view $RUN --log-failed"; exit 1; }
 
 echo "== Azure resources"
-az deployment group create -g $GROUP -n "kwiz-$TAG" -f infra/main.bicep -o none \
-  -p adminId="$(az ad signed-in-user show --query id -o tsv)" tag="$TAG"
-get() { az deployment group show -g $GROUP -n "kwiz-$TAG" --query "properties.outputs.$1.value" -o tsv | tr -d '\r'; }
+az deployment group create -g $GROUP -n "$NAME" -f infra/main.bicep -o none \
+  -p adminId="$(az ad signed-in-user show --query id -o tsv)" image="ghcr.io/kortit/kwiz-server:$SHA"
+get() { az deployment group show -g $GROUP -n "$NAME" --query "properties.outputs.$1.value" -o tsv | tr -d '\r'; }
 SERVER=$(get server)
 SITE=$(get site)
 

@@ -3,8 +3,8 @@ param location string = 'francecentral'
 param webLocation string = 'eastus2' // only hosts the static files' control; they are served worldwide. West Europe refuses new customers.
 @description('Who may import questions: object id of the person deploying.')
 param adminId string
-@description('Image tag to run. Empty on the very first deployment, before any image exists.')
-param tag string = ''
+@description('Public image to run, built by .github/workflows/image.yml. Empty: everything but the server.')
+param image string = ''
 param budgetStart string = '${utcNow('yyyy-MM')}-01'
 
 var id = uniqueString(resourceGroup().id)
@@ -71,23 +71,6 @@ resource cosmos 'Microsoft.DocumentDB/databaseAccounts@2024-11-15' = {
   }]
 }
 
-resource registry 'Microsoft.ContainerRegistry/registries@2023-07-01' = {
-  name: 'kwiz${id}'
-  location: location
-  tags: tags
-  sku: { name: 'Basic' }
-  properties: { adminUserEnabled: false }
-}
-resource pull 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
-  scope: registry
-  name: guid(registry.id, 'pull')
-  properties: {
-    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '7f951dda-4ed3-4680-a7ca-43fe172d538d')
-    principalId: identity.properties.principalId
-    principalType: 'ServicePrincipal'
-  }
-}
-
 resource logs 'Microsoft.OperationalInsights/workspaces@2023-09-01' = {
   name: 'kwiz-logs'
   location: location
@@ -116,22 +99,20 @@ resource env 'Microsoft.App/managedEnvironments@2026-03-02-preview' = {
   }
 }
 
-resource app 'Microsoft.App/containerApps@2026-03-02-preview' = if (!empty(tag)) {
+resource app 'Microsoft.App/containerApps@2026-03-02-preview' = if (!empty(image)) {
   name: 'kwiz-server'
   location: location
   tags: tags
   identity: { type: 'UserAssigned', userAssignedIdentities: { '${identity.id}': {} } }
-  dependsOn: [pull]
   properties: {
     environmentId: env.id
     configuration: {
       ingress: { external: true, targetPort: 8080, transport: 'auto' }
-      registries: [{ server: registry.properties.loginServer, identity: identity.id }]
     }
     template: {
       containers: [{
         name: 'server'
-        image: '${registry.properties.loginServer}/kwiz-server:${tag}'
+        image: image
         resources: { cpu: json('0.25'), memory: '0.5Gi' }
         env: [
           { name: 'COSMOS_ENDPOINT', value: cosmos.properties.documentEndpoint }
@@ -159,7 +140,6 @@ resource budget 'Microsoft.Consumption/budgets@2023-11-01' = {
   }
 }
 
-output registry string = registry.name
 output cosmos string = cosmos.properties.documentEndpoint
 output site string = 'https://${site.properties.defaultHostname}'
-output server string = empty(tag) ? '' : 'https://${app!.properties.configuration.ingress.fqdn}'
+output server string = empty(image) ? '' : 'https://${app!.properties.configuration.ingress.fqdn}'
