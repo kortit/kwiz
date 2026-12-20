@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Kwiz</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="description" content="Le quiz entre amis, au comptoir.">
+<meta name="theme-color" content="#2a0910">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+</head>
+<body>
+<div id="view">
+  <div id="load" role="status">Le bistrot ouvre…</div>
+  <div id="stage">
+    <div class="layer" data-l="back">
+      <div class="mark" id="menu" data-m="menu"><div id="board"></div></div>
+    </div>
+    <div class="layer" data-l="people">
+      <div class="face" data-m="face_lea"><i></i><i class="jour"></i></div>
+      <div class="face" data-m="face_tom"><i></i><i class="jour"></i></div>
+      <div class="face" data-m="face_ines"><i></i><i class="jour"></i></div>
+      <div class="mark" data-m="slate_lea"><div class="word"><b></b><span></span></div></div>
+      <div class="mark" data-m="slate_tom"><div class="word"><b></b><span></span></div></div>
+      <div class="mark" data-m="slate_ines"><div class="word"><b></b><span></span></div></div>
+    </div>
+    <div class="layer" data-l="bar"><canvas id="air" aria-hidden="true"></canvas></div>
+    <div class="layer" data-l="fore"></div>
+  </div>
+</div>
+<div id="top"></div>
+<div id="dock"></div>
+<section id="card" aria-label="Table de jeu"></section>
+<script type="module" src="/src/main.tsx"></script>
+</body>
+</html>

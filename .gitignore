@@ -1,0 +1,7 @@
+node_modules/
+dist/
+.env*
+# Licence not confirmed yet, and this repo is public
+/questions.json
+*.local.json
+__pycache__/

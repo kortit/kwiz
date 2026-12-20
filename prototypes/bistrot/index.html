@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Kwiz bistrot test</title>
+<meta name="claude:search" content="Animated test screen for a French quiz game set in a cosy 3D-rendered bistro. The menu is written in chalk on a blackboard, three figurine customers hold slates at a zinc bar, and the room can switch between afternoon and evening. Starting a public game moves the camera to the customers for one sample question with a typed answer.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat+Brush&family=Cabin:wght@500;700&display=swap">
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;overflow:hidden;background:#2a0910;color:#fff;font:500 16px/1.4 Cabin,system-ui,sans-serif}
+button,input{font:inherit}
+button{cursor:pointer;min-height:44px}
+button:focus-visible,input:focus-visible{outline:3px solid #ffe08a;outline-offset:3px}
+#view{position:absolute;inset:0;overflow:hidden}
+#stage{position:absolute;opacity:0;transition:opacity .9s}
+.ready #stage{opacity:1}
+.layer{position:absolute;inset:0;pointer-events:none}
+.moving .layer{will-change:transform}
+.layer img,.layer canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.layer img.jour{opacity:0;transition:opacity 1.8s}
+.jour .layer img.jour{opacity:1}
+.mark{position:absolute;transform:translate(-50%,-50%) rotate(var(--deg,0deg));container-type:size}
+.face{position:absolute;transform:translate(-50%,-50%);opacity:0;mask:linear-gradient(90deg,#0000,#000 8% 92%,#0000) intersect,linear-gradient(#0000,#000 8% 92%,#0000)}
+.face.on{opacity:1}
+.face i{position:absolute;inset:0;background-size:300% 400%}
+.face i.jour{opacity:0;transition:opacity 1.8s}
+.jour .face i.jour{opacity:1}
+.glow{position:absolute;transform:translate(-50%,-50%);border-radius:50%;background:radial-gradient(closest-side,rgba(255,196,120,.3),rgba(255,170,80,.1) 45%,transparent);transition:opacity 1.8s}
+.glow i{position:absolute;inset:0;border-radius:50%;background:inherit;animation:flick 3.1s infinite}
+.glow.flame i{animation-duration:1.3s}
+.jour .glow{opacity:.25}
+@keyframes flick{0%,100%{opacity:.5}18%{opacity:.75}27%{opacity:.42}55%{opacity:.8}70%{opacity:.55}}
+
+#menu{pointer-events:auto;transition:opacity .5s}
+#board{height:100%;display:flex;flex-direction:column;justify-content:space-evenly;padding:3cqh 6cqw;font-family:"Caveat Brush",cursive}
+#board h1{margin:0;font-weight:400;font-size:min(17cqh,13cqw);line-height:1;color:#ffe08a}
+#board>button{display:block;width:100%;padding:0 0 1.5cqh;border:0;background:none;color:#fff;text-align:left;font:400 min(13.5cqh,10.5cqw)/1.05 "Caveat Brush",cursive;border-bottom:2px dashed rgba(255,255,255,.35);transition:transform .25s,color .25s}
+#board>button small{display:block;font:500 max(13px,min(4.6cqh,3.6cqw))/1.4 Cabin,sans-serif;color:#e8e6df}
+#board>button:hover{transform:translateX(1.5cqw);color:#ffe08a}
+#join{display:flex;gap:8px;margin:0}
+#join label,.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+#join input{flex:1;height:48px;padding:0 14px;border:2px solid #c9d0cc;border-radius:6px;background:rgba(16,24,22,.85);color:#fff;font:700 16px Cabin,sans-serif}
+#join input::placeholder{color:#d5dad7}
+#join button,.go{height:48px;padding:0 18px;border:0;border-radius:6px;background:#ffe08a;color:#2b1a17;font:700 16px Cabin,sans-serif}
+#dock{position:absolute;left:16px;right:16px;bottom:max(20px,env(safe-area-inset-bottom));max-width:440px;margin:auto;transition:opacity .4s}
+#light{position:absolute;top:4px;right:8px;z-index:3;padding:0 18px;border:0;border-radius:22px;background:rgba(36,7,13,.88);color:#fff3d0;font-weight:700}
+@media(min-width:800px){#light{top:20px;right:24px}}
+#say{position:absolute;left:50%;top:16%;transform:translateX(-50%);z-index:4;padding:12px 18px;border-radius:8px;background:#fffaf0;color:#2b1a17;font-weight:700;opacity:0;pointer-events:none;transition:opacity .3s;width:max-content;max-width:88vw;text-align:center}
+#say.on{opacity:1}
+
+.word{height:100%;display:grid;place-items:center;font:400 46cqh/1 "Caveat Brush",cursive;white-space:nowrap}
+.word span{clip-path:inset(-20% 100% -20% 0)}
+.word.wait{font-size:34cqh;color:#b9c4bf}
+.word.on span{clip-path:inset(-20% -5% -20% 0);transition:clip-path .7s ease-out}
+.word.yes{color:#ffe08a}
+.word.no{color:#ffb9a3}
+.word.no span{text-decoration:line-through;text-decoration-thickness:4cqh}
+
+#card{position:absolute;left:50%;bottom:24px;z-index:2;width:min(660px,calc(100% - 32px));padding:18px 22px 20px;background:#fffaf0;color:#2b1a17;border-radius:6px;box-shadow:0 14px 30px rgba(0,0,0,.45);transform:translate(-50%,calc(100% + 60px));visibility:hidden;transition:transform .7s cubic-bezier(.2,.8,.2,1),visibility 0s .7s}
+.game #card{transform:translate(-50%,0);visibility:visible;transition:transform .7s .5s cubic-bezier(.2,.8,.2,1),visibility 0s}
+.game #menu{opacity:0;visibility:hidden}.game #dock{opacity:0;visibility:hidden}
+#card header{display:flex;justify-content:space-between;gap:12px;color:#8a1f38;font-weight:700}
+#time{height:6px;margin:8px 0 12px;background:#ecd9b3;border-radius:3px;overflow:hidden}
+#time i{display:block;height:100%;background:#8a1f38;transform-origin:left}
+#card h2{margin:0 0 14px;font:700 clamp(18px,2.2vw,22px)/1.3 Cabin,sans-serif}
+#card form{display:flex;gap:10px}
+#rep{flex:1;height:52px;padding:0 14px;border:0;border-radius:6px;background:#263331;color:#fff;font:400 26px "Caveat Brush",cursive}
+#rep::placeholder{color:#c9d0cc}
+#card .go{height:52px;background:#8a1f38;color:#fff}
+#res{margin:0 0 12px}#res b{font-size:19px}
+#after{display:flex;flex-wrap:wrap;gap:10px}
+#after .quiet{background:#ecd9b3;color:#2b1a17}
+[hidden]{display:none!important}
+#load{position:absolute;inset:0;display:grid;place-items:center;font:400 30px "Caveat Brush",cursive;color:#ffe08a;transition:opacity .6s;pointer-events:none}
+.ready #load{opacity:0}
+@media(max-width:600px){#card{left:0;bottom:0;width:100%;border-radius:14px 14px 0 0;padding:16px 16px max(18px,env(safe-area-inset-bottom));transform:translateY(105%)}.game #card{transform:none}}
+@media(prefers-reduced-motion:reduce){*,*::before{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="view">
+  <div id="load" role="status">Le bistrot ouvre…</div>
+  <div id="stage">
+    <div class="layer" data-l="back">
+      <div class="mark" id="menu" data-m="menu"><div id="board">
+        <h1>Kwiz, au menu</h1>
+        <button id="play">Partie publique<small>10 manches, départ dès 3 joueurs</small></button>
+        <button id="table">Réserver une table<small>Un salon privé pour tes amis</small></button>
+        <form id="join"><label for="code">Code de la table</label><input id="code" placeholder="Code de la table" autocomplete="off" maxlength="8"><button>S'asseoir</button></form>
+      </div></div>
+    </div>
+    <div class="layer" data-l="people">
+      <div class="face" data-m="face_lea"><i></i><i class="jour"></i></div>
+      <div class="face" data-m="face_tom"><i></i><i class="jour"></i></div>
+      <div class="face" data-m="face_ines"><i></i><i class="jour"></i></div>
+      <div class="mark" data-m="slate_lea"><div class="word"><span></span></div></div>
+      <div class="mark" data-m="slate_tom"><div class="word"><span></span></div></div>
+      <div class="mark" data-m="slate_ines"><div class="word"><span></span></div></div>
+    </div>
+    <div class="layer" data-l="bar"><canvas id="air" aria-hidden="true"></canvas></div>
+    <div class="layer" data-l="fore"></div>
+  </div>
+</div>
+<button id="light" aria-label="Passer à l'après-midi">Après-midi</button>
+<div id="dock"></div>
+<div id="say" role="status"></div>
+<section id="card" aria-label="Question">
+  <header><span>Sigles, moyen, 3 points</span><span id="left">30 s</span></header>
+  <div id="time"><i></i></div>
+  <h2>Quel est l'équivalent anglo-saxon de notre acronyme « OVNI » ?</h2>
+  <form id="ask"><label class="sr" for="rep">Ta réponse</label><input id="rep" placeholder="Écris ta réponse" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="go">Valider</button></form>
+  <div id="end" hidden><p id="res" role="status"></p><div id="after"><button class="go" id="again">Rejouer</button><button class="go quiet" id="home">Retour au menu</button></div></div>
+</section>
+<script>
+{
+// Camera data mirrors art/bistrot/scene.py. Marks are percentages of the image, from <layout>.json.
+const L = {
+  land: {w: 2560, h: 1700, lens: 50.5 / 36, py: .5 + .042 * 2560 / 1700, z: 1.78, people: [1.28, 3.5], half: 1.92, layers: ['back', 'people', 'bar', 'fore'],
+    flames: [["bar", 24.42, 69.621, 9], ["fore", 6.114, 84.943, 16]],
+    marks: {"menu": [23.086, 46.704, 31.263, 37.254, 0], "lamp0": [48.13, 30.037], "lamp1": [72.6, 28.159], "lamp2": [97.071, 30.037], "slate_lea": [55.498, 67.088, 7.226, 6.86, -5], "slate_tom": [72.777, 67.088, 7.226, 6.86, 3], "slate_ines": [90.057, 67.088, 7.226, 6.86, -3], face_lea: [55.547, 51.706, 5.703, 7.647, 0], face_tom: [72.344, 51.706, 5.703, 7.647, 0], face_ines: [89.141, 51.706, 5.703, 7.647, 0], "steam0": [81.805, 71.449], "steam1": [32.507, 71.378]}},
+  port: {w: 1170, h: 2532, lens: 10.4 / 2.78, py: .5 + .03 * 390 / 844, z: 2.2, people: [0, .3], half: 1.2, layers: ['back', 'people', 'bar'],
+    flames: [['bar', 7.7, 70.5, 26]],
+    marks: {menu: [50, 22.75, 76.332, 30.033, 0], lamp0: [2.745, 41.9], lamp1: [97.255, 41.9], slate_lea: [14.81, 68.324, 19.271, 5.614, -5], slate_tom: [50, 68.324, 19.271, 5.614, 3], slate_ines: [85.19, 68.324, 19.271, 5.614, -3], face_lea: [15.897, 55.569, 15.214, 6.24, 0], face_tom: [50.0, 55.569, 15.214, 6.24, 0], face_ines: [84.103, 55.569, 15.214, 6.24, 0], steam0: [58.95, 72.478]}}
+};
+const DEPTH = {back: 10.4, people: 9.2, bar: 8.2, fore: 3.6}, REST = .22;
+const $ = id => document.getElementById(id), root = document.documentElement, stage = $('stage');
+const layers = [...document.querySelectorAll('.layer')], words = [...document.querySelectorAll('.word')], faces = [...document.querySelectorAll('.face')];
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+let kind, sw, sh, top0, vw, vh, game = false;
+
+const picture = (k, state, l) => { const i = new Image(); i.alt = ''; i.draggable = false; i.className = state; i.src = `img/${k}-${state}-${l}.webp`; return i; };
+async function dress(k) {
+  root.classList.remove('ready');
+  const c = L[k];
+  document.querySelectorAll('.layer img, .glow').forEach(e => e.remove());
+  const evening = c.layers.map(l => [l, picture(k, 'soir', l)]);
+  await Promise.all(evening.map(([, i]) => i.decode().catch(() => {})));
+  if (kind !== k) return;
+  wear(k, 'soir', 0);
+  const box = l => layers.find(e => e.dataset.l === l);
+  evening.forEach(([l, i]) => box(l).prepend(i));
+  for (const [n, m] of Object.entries(c.marks)) if (n.startsWith('lamp')) glow(box('people'), m[0], m[1] + (k === 'port' ? 5 : 8), k === 'port' ? 56 : 22, false);
+  for (const [l, x, y, s] of c.flames) glow(box(l), x, y, s, true);
+  root.classList.add('ready');
+  // The afternoon set loads once the evening one is on screen.
+  for (const [l, i] of evening) { const d = picture(k, 'jour', l); d.decode().then(() => { if (kind === k) i.after(d); }).catch(() => {}); }
+  wear(k, 'jour', 1);
+}
+// The customers' other expressions: one sheet per light, a column per customer and a row per expression.
+// Until a sheet has arrived they simply keep the neutral face that is part of the picture.
+const ROWS = ['blink', 'happy', 'sad', 'write'], mood = ['', '', ''], sheets = {};
+async function wear(k, state, n) {
+  const i = picture(k, state, 'faces'), id = k + state;
+  for (const f of faces) f.children[n].style.backgroundImage = 'none';
+  delete sheets[state];
+  try { await i.decode(); } catch { return; }
+  if (kind !== k) return;
+  sheets[state] = id;
+  faces.forEach(f => { f.children[n].style.backgroundImage = `url("${i.src}")`; });
+  mood.forEach((m, j) => show(j, m));
+}
+function show(i, e) {
+  const r = ROWS.indexOf(e);
+  faces[i].classList.toggle('on', r >= 0 && !!sheets.soir);
+  if (r >= 0) for (const c of faces[i].children) c.style.backgroundPosition = `${i * 50}% ${r * 100 / 3}%`;
+}
+function feel(i, e) { mood[i] = e; show(i, e); }
+function blink(i) {
+  setTimeout(() => {
+    if (!calm.matches && !document.hidden && mood[i] !== 'happy') { show(i, 'blink'); setTimeout(() => show(i, mood[i]), 130); }
+    blink(i);
+  }, 1800 + Math.random() * 4200);
+}
+[0, 1, 2].forEach(blink);
+function glow(box, x, y, size, flame) {
+  const g = document.createElement('div');
+  g.className = flame ? 'glow flame' : 'glow';
+  g.style.cssText = `left:${x}%;top:${y}%;width:${size}%;aspect-ratio:1`;
+  g.innerHTML = `<i style="animation-delay:${-Math.random() * 3}s"></i>`;
+  box.append(g);
+}
+
+function layout() {
+  vw = innerWidth; vh = innerHeight;
+  const k = vw / vh < .85 ? 'port' : 'land', c = L[k];
+  // Cover the window, but never crop the sides by more than a sliver.
+  sw = Math.min(Math.max(vw, vh * c.w / c.h), vw * 1.03);
+  sh = sw * c.h / c.w;
+  top0 = k === 'land' ? Math.min(0, (vh - sh) * .5) : 0;
+  stage.style.cssText = `width:${sw}px;height:${sh}px;left:${(vw - sw) / 2}px;top:${top0}px`;
+  for (const l of layers) l.style.transformOrigin = `50% ${c.py * 100}%`;
+  for (const e of document.querySelectorAll('.mark, .face')) {
+    const [x, y, w, h, d] = c.marks[e.dataset.m];
+    e.style.cssText = `left:${x}%;top:${y}%;width:${w}%;height:${h}%;--deg:${d}deg`;
+  }
+  const home = k === 'port' ? $('dock') : $('board');
+  if ($('join').parentNode !== home) home.append($('join'));
+  const a = $('air'); a.width = Math.min(1100, sw); a.height = a.width * c.h / c.w;
+  if (k !== kind) { kind = k; dress(k); }
+  aim(); wake();
+}
+
+// A camera in metres: side step (x) and how far it has walked in (p). "pan" slides the whole picture,
+// as a fraction of its height: really lowering the camera would hide the slates behind the bar.
+const cam = {x: 0, pan: 0, p: REST}, goal = {x: 0, pan: 0, p: REST}, look = {x: 0, y: 0};
+function aim() {
+  const c = L[kind];
+  if (!game) { goal.x = goal.pan = 0; goal.p = REST; return; }
+  const k = sw * c.lens, d = DEPTH.people;
+  let p = c.people[1];
+  if (kind === 'land') p = Math.min(p, d - 2 * c.half * k / vw);
+  goal.p = Math.max(REST, p); goal.x = kind === 'land' ? c.people[0] * Math.min(1, goal.p / c.people[1]) : 0;
+  // Never step so far sideways that a layer's edge comes into view.
+  for (const l of ['back', 'people', 'bar']) goal.x = Math.min(goal.x, Math.max(0, (sw / 2 * DEPTH[l] - (vw / 2 + 14) * (DEPTH[l] - goal.p)) / k - .05));
+  const card = $('card').offsetHeight + (vw > 600 ? 24 : 0);
+  // The customers sit in the space above the card, with their slates always clear of it.
+  const free = vh - card, y = Math.min(Math.max(vh * .3, free * .56), free - 12 - .47 * k / (d - goal.p));
+  goal.pan = (y - (top0 + sh * c.py - (1.6 - c.z) * k / (d - goal.p))) / sh;
+}
+function place() {
+  const k = sw * L[kind].lens, sx = game ? .05 : .065;
+  for (const l of layers) {
+    const d = DEPTH[l.dataset.l], near = d - cam.p;
+    if (near < .9) { l.style.opacity = 0; continue; }
+    l.style.opacity = l.dataset.l === 'fore' ? Math.min(1, Math.max(0, (near - 1.6) / 1.2)) : 1;
+    const x = -(cam.x + look.x * sx) * k / near, y = cam.pan * sh - look.y * sx * .5 * k / near;
+    l.style.transform = `translate(${x.toFixed(2)}px,${y.toFixed(2)}px) scale(${(d / near).toFixed(4)})`;
+  }
+}
+
+// Steam above the cups and dust in the lamplight, drawn on one small canvas.
+const air = $('air').getContext('2d'), puff = document.createElement('canvas');
+puff.width = puff.height = 64;
+{ const g = puff.getContext('2d'), f = g.createRadialGradient(32, 32, 0, 32, 32, 32); f.addColorStop(0, 'rgba(255,240,215,1)'); f.addColorStop(1, 'rgba(255,240,215,0)'); g.fillStyle = f; g.fillRect(0, 0, 64, 64); }
+const dust = Array.from({length: 46}, () => ({x: Math.random(), y: Math.random(), s: .5 + Math.random(), t: Math.random() * 9}));
+function breathe(t) {
+  const {width: W, height: H} = $('air'), c = L[kind], u = kind === 'port' ? W * 2.3 : W;
+  air.clearRect(0, 0, W, H);
+  for (const n of ['steam0', 'steam1']) {
+    const m = c.marks[n]; if (!m) continue;
+    for (let i = 0; i < 9; i++) {
+      const a = (t * .16 + i / 9) % 1, r = u * (.004 + a * .011);
+      air.globalAlpha = .17 * Math.sin(Math.PI * a);
+      air.drawImage(puff, W * m[0] / 100 + Math.sin(t * .9 + i * 1.7 + a * 4) * u * .005 * a - r, H * m[1] / 100 - a * u * .055 - r, r * 2, r * 2.6);
+    }
+  }
+  for (const d of dust) {
+    const x = (d.x + Math.sin(t * .07 + d.t) * .03 + 1) % 1, y = (d.y * .62 + t * .0035 * d.s) % .62, r = u * .0011 * d.s;
+    air.globalAlpha = .12 + .3 * Math.max(0, Math.sin(t * .6 + d.t * 3));
+    air.drawImage(puff, x * W - r, y * H - r, r * 2, r * 2);
+  }
+  air.globalAlpha = 1;
+}
+
+const eye = {x: 0, y: 0};
+let raf = 0, last = 0, still = 0;
+function wake() { still = 0; if (!raf && !document.hidden) { last = performance.now(); raf = requestAnimationFrame(tick); } }
+function tick(now) {
+  raf = 0;
+  const dt = Math.min(.05, (now - last) / 1000); last = now;
+  const off = calm.matches, e = off ? 1 : 1 - Math.exp(-dt * 2.6), f = off ? 1 : 1 - Math.exp(-dt * 4);
+  let gap = 0;
+  for (const k in cam) { const g = goal[k] - cam[k]; cam[k] += g * e; gap += Math.abs(g); }
+  const t = now / 1000;
+  const tx = off ? 0 : eye.x + Math.sin(t * .23) * .18, ty = off ? 0 : eye.y + Math.sin(t * .31) * .12;
+  look.x += (tx - look.x) * f; look.y += (ty - look.y) * f;
+  root.classList.toggle('moving', !off && gap < .02);  // keep zooming text sharp, then hand over to the GPU
+  place();
+  if (off) { air.clearRect(0, 0, $('air').width, $('air').height); return; }
+  breathe(t);
+  if (!document.hidden) raf = requestAnimationFrame(tick);
+}
+addEventListener('pointermove', e => { eye.x = e.clientX / vw * 2 - 1; eye.y = e.clientY / vh * 2 - 1; });
+document.addEventListener('pointerleave', () => { eye.x = eye.y = 0; });
+document.addEventListener('visibilitychange', wake);
+calm.addEventListener('change', wake);
+addEventListener('resize', layout);
+
+// Demo round
+const GUESS = [['UFO', 1], ['U.F.O.', 1], ['E.T.', 0]], ROUND = 30;
+const plain = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+let clock = 0, locks = [];
+function write(i, text, cls) {
+  const w = words[i]; w.className = 'word ' + cls; w.firstElementChild.textContent = text;
+  void w.offsetWidth; w.classList.add('on');
+}
+function wipe() { words.forEach(w => { w.className = 'word'; w.firstElementChild.textContent = ''; }); }
+function stop() { clearInterval(clock); locks.forEach(clearTimeout); locks = []; }
+function start() {
+  stop(); wipe(); game = true; root.classList.add('game');
+  $('ask').hidden = false; $('end').hidden = true; $('rep').value = '';
+  const t0 = performance.now(), bar = $('time').firstElementChild;
+  const show = () => {
+    const left = Math.max(0, ROUND - (performance.now() - t0) / 1000);
+    $('left').textContent = Math.ceil(left) + ' s'; bar.style.transform = `scaleX(${left / ROUND})`;
+    if (!left) reveal();
+  };
+  show(); clock = setInterval(show, 200);
+  words.forEach((_, i) => { feel(i, 'write'); write(i, '…', 'wait'); locks.push(setTimeout(() => { feel(i, ''); write(i, 'prêt !', 'wait'); }, [5200, 3400, 8200][i])); });
+  aim(); wake();
+  if (matchMedia('(hover: hover)').matches) setTimeout(() => { if (game) $('rep').focus({preventScroll: true}); }, 1200);
+}
+function reveal() {
+  stop();
+  const mine = $('rep').value.trim(), ok = plain(mine) === 'ufo';
+  $('ask').hidden = true; $('end').hidden = false;
+  const b = document.createElement('b');
+  b.textContent = ok ? 'Bien vu, 3 points !' : 'La bonne réponse : UFO';
+  $('res').replaceChildren(b, document.createElement('br'), ok ? 'Léa et Tom ont trouvé aussi.' : mine ? `Tu avais écrit « ${mine} ».` : "Tu n'as rien écrit cette fois.");
+  GUESS.forEach(([t, y], i) => locks.push(setTimeout(() => { write(i, t, y ? 'yes' : 'no'); feel(i, y ? 'happy' : 'sad'); }, 250 + i * 380)));
+  aim(); wake();
+}
+function leave() { stop(); wipe(); mood.forEach((_, i) => feel(i, '')); game = false; root.classList.remove('game'); aim(); wake(); }
+let hush = 0;
+function say(t) { $('say').textContent = t; $('say').classList.add('on'); clearTimeout(hush); hush = setTimeout(() => $('say').classList.remove('on'), 3200); }
+$('play').onclick = $('again').onclick = start;
+$('home').onclick = leave;
+$('ask').onsubmit = e => { e.preventDefault(); $('rep').blur(); reveal(); };
+$('table').onclick = () => say("Les salons privés n'existent pas encore dans ce test.");
+$('join').onsubmit = e => { e.preventDefault(); say("Les salons privés n'existent pas encore dans ce test."); };
+$('light').onclick = () => { const d = root.classList.toggle('jour'); $('light').textContent = d ? 'Soir' : 'Après-midi'; $('light').ariaLabel = d ? 'Passer au soir' : "Passer à l'après-midi"; };
+layout();
+}
+</script>
+</body>
+</html>

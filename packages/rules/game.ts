@@ -1,0 +1,345 @@
+/**
+ * The rules of a game, with no network, storage or clock inside.
+ * `apply` changes the room for one event and returns what the server must do next.
+ */
+import { match, normalize } from './match.ts';
+import { THEMES } from './themes.ts';
+
+export type Band = 'facile' | 'moyen' | 'difficile';
+export type Mode = 'vote' | 'auto' | 'arbitre';
+export type Phase = 'lobby' | 'theme' | 'band' | 'loading' | 'question' | 'vote' | 'reveal' | 'final';
+export interface Question { id: string; text: string; answers: string[]; difficulty: number }
+export interface Options { rounds: number; seconds: number; mode: Mode; wagers: boolean; themes: string[] }
+export interface Player {
+  id: string; name: string; key: string; connected: boolean; offAt: number; left: boolean;
+  watching: boolean; late: boolean;
+  score: number; correct: number; weight: number; wagers: number; contests: number;
+}
+export type Verdict = 'ok' | 'wrong' | 'none' | 'pending';
+export interface Entry { text: string; locked: boolean; wager: boolean; verdict: Verdict; gain: number; rare: boolean; voted: boolean }
+export interface Ballot { text: string; pids: string[]; votes: Record<string, boolean>; result: boolean | null }
+export interface Room {
+  code: string; solo: boolean; hostId: string; phase: Phase; deadline: number; options: Options; players: Player[];
+  round: number; cursor: number; masterId: string; offered: string[]; theme: string; band: Band; used: string[];
+  question: Question | null; entries: Record<string, Entry>; ballots: Ballot[]; ready: string[];
+}
+export type Event =
+  | { t: 'join'; id: string; name: string; key: string }
+  | { t: 'online' | 'offline' | 'leave' | 'start' | 'ready' | 'contest' | 'again'; id: string }
+  | { t: 'configure'; id: string; options: Partial<Options> }
+  | { t: 'theme'; id: string; theme: string }
+  | { t: 'band'; id: string; band: Band }
+  | { t: 'draft'; id: string; text: string }
+  | { t: 'lock'; id: string; text: string; wager: boolean }
+  | { t: 'vote'; id: string; ballot: number; yes: boolean }
+  | { t: 'question'; question: Question | null }
+  | { t: 'tick' };
+export type Effect = { t: 'pick'; theme: string; band: Band; exclude: string[] } | { t: 'alias'; questionId: string; text: string };
+export interface Ctx { now: number; random: () => number }
+
+export const MAX_PLAYERS = 12, MAX_WAGERS = 3, MAX_CONTESTS = 2, MAX_TEXT = 80;
+export const BANDS: Band[] = ['facile', 'moyen', 'difficile'];
+export const bandOf = (d: number): Band => (d < 55 ? 'facile' : d < 85 ? 'moyen' : 'difficile');
+export const pointsFor = (d: number) => 1 + Math.floor(d / 25);
+/** Answers still in flight when the clock hits zero are accepted for this long. */
+export const GRACE = 600;
+export const HOST_AWAY = 30_000;
+/** A reload or a lost signal shorter than this does not count as being away. */
+export const BLIP = 8_000;
+const TIME = { theme: 15_000, band: 12_000, away: 3_000, vote: 15_000, reveal: 14_000 };
+
+export const newRoom = (code: string, solo = false): Room => ({
+  code, solo, hostId: '', phase: 'lobby', deadline: 0,
+  options: { rounds: 10, seconds: 30, mode: 'vote', wagers: true, themes: Object.keys(THEMES) },
+  players: [], round: 0, cursor: -1, masterId: '', offered: [], theme: '', band: 'moyen', used: [],
+  question: null, entries: {}, ballots: [], ready: [],
+});
+
+const find = (r: Room, id: string) => r.players.find(p => p.id === id && !p.left);
+/** Players taking part in the current round. */
+const playing = (r: Room) => r.players.filter(p => !p.left && !p.watching);
+const present = (p: Player, c: Ctx) => p.connected || (!p.left && c.now - p.offAt < BLIP);
+
+function shuffled<T>(a: T[], c: Ctx): T[] {
+  const b = [...a];
+  for (let i = b.length - 1; i > 0; i--) {
+    const j = Math.floor(c.random() * (i + 1));
+    [b[i], b[j]] = [b[j], b[i]];
+  }
+  return b;
+}
+
+function cleanName(r: Room, raw: string) {
+  const name = raw.replace(/[\p{C}<>]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 16) || 'Invité';
+  let out = name, n = 2;
+  while (r.players.some(p => !p.left && p.name.toLowerCase() === out.toLowerCase())) out = `${name.slice(0, 13)} ${n++}`;
+  return out;
+}
+
+function passHost(r: Room) {
+  const next = r.players.find(p => !p.left && p.connected && p.id !== r.hostId);
+  if (next) r.hostId = next.id;
+}
+
+function nextRound(r: Room, c: Ctx) {
+  for (const p of r.players) if (!p.left) p.watching = false;
+  r.entries = {}; r.ballots = []; r.ready = []; r.question = null;
+  if (r.round >= r.options.rounds) { r.phase = 'final'; r.deadline = 0; return; }
+  r.round++;
+  for (const p of playing(r)) r.entries[p.id] = { text: '', locked: false, wager: false, verdict: 'none', gain: 0, rare: false, voted: false };
+  // The round master rotates among the players who are really here.
+  const n = r.players.length;
+  for (let k = 1; k <= n; k++) {
+    const i = (r.cursor + k) % n, p = r.players[i];
+    if (!p.left && p.connected) { r.cursor = i; r.masterId = p.id; break; }
+  }
+  const fresh = r.options.themes.filter(t => !r.offered.includes(t)), stale = r.options.themes.filter(t => r.offered.includes(t));
+  r.offered = [...shuffled(fresh, c), ...shuffled(stale, c)].slice(0, 3);
+  r.phase = 'theme';
+  r.deadline = c.now + (find(r, r.masterId)?.connected ? TIME.theme : TIME.away);
+}
+
+function chooseTheme(r: Room, c: Ctx, theme: string) {
+  r.theme = theme;
+  r.phase = 'band';
+  r.deadline = c.now + (find(r, r.masterId)?.connected ? TIME.band : TIME.away);
+}
+
+function chooseBand(r: Room, band: Band): Effect[] {
+  r.band = band; r.phase = 'loading'; r.deadline = 0;
+  return [{ t: 'pick', theme: r.theme, band, exclude: r.used }];
+}
+
+function settle(r: Room) {
+  const points = pointsFor(r.question!.difficulty), all = Object.values(r.entries);
+  const right = all.filter(e => e.verdict === 'ok').length;
+  for (const e of all) {
+    e.rare = e.verdict === 'ok' && right === 1 && all.length >= 3;
+    e.gain = e.verdict === 'ok' ? points * (e.wager ? 2 : 1) + (e.rare ? 1 : 0) : e.wager ? -points : 0;
+  }
+}
+
+function reveal(r: Room, c: Ctx) {
+  settle(r);
+  r.phase = 'reveal'; r.ready = []; r.deadline = c.now + TIME.reveal;
+}
+
+/** Who may judge a ballot: everyone who didn't write that answer, or the host alone in "arbitre" mode. */
+export function voters(r: Room, b: Ballot): Player[] {
+  const others = playing(r).filter(p => !b.pids.includes(p.id));
+  const host = others.filter(p => p.id === r.hostId);
+  return r.options.mode === 'arbitre' && host.length ? host : others;
+}
+
+function openVote(r: Room, c: Ctx): Effect[] {
+  r.phase = 'vote'; r.deadline = c.now + TIME.vote;
+  return closeVote(r, c, false);
+}
+
+function endQuestion(r: Room, c: Ctx): Effect[] {
+  const groups = new Map<string, Ballot>();
+  for (const p of playing(r)) {
+    const e = r.entries[p.id];
+    if (!e) continue;
+    e.locked = true;
+    if (!e.text.trim()) { e.verdict = 'none'; continue; }
+    if (e.wager) p.wagers++;
+    const m = match(e.text, r.question!.answers);
+    if (m === 'ok' || m === 'wrong') e.verdict = m;
+    else if (r.options.mode === 'auto') e.verdict = m === 'typo' ? 'ok' : 'wrong';
+    else {
+      e.verdict = 'pending'; e.voted = true;
+      const k = normalize(e.text), b = groups.get(k) ?? { text: e.text.trim(), pids: [], votes: {}, result: null };
+      b.pids.push(p.id);
+      groups.set(k, b);
+    }
+  }
+  r.ballots = [...groups.values()];
+  if (r.ballots.length) return openVote(r, c);
+  reveal(r, c);
+  return [];
+}
+
+function closeVote(r: Room, c: Ctx, force: boolean): Effect[] {
+  const open = r.ballots.filter(b => b.result === null);
+  if (!force && open.some(b => voters(r, b).some(p => present(p, c) && !(p.id in b.votes)))) return [];
+  const out: Effect[] = [];
+  for (const b of open) {
+    const v = Object.values(b.votes), yes = v.filter(Boolean).length;
+    b.result = yes * 2 >= v.length;  // a tie accepts the answer
+    for (const id of b.pids) if (r.entries[id]) r.entries[id].verdict = b.result ? 'ok' : 'wrong';
+    if (b.result && yes) out.push({ t: 'alias', questionId: r.question!.id, text: b.text });
+  }
+  reveal(r, c);
+  return out;
+}
+
+function endReveal(r: Room, c: Ctx): Effect[] {
+  if (r.ballots.some(b => b.result === null)) return openVote(r, c);
+  for (const p of r.players) {
+    const e = r.entries[p.id];
+    if (!e) continue;
+    p.score += e.gain;
+    if (e.verdict === 'ok') { p.correct++; p.weight += r.question!.difficulty; }
+  }
+  nextRound(r, c);
+  return [];
+}
+
+/** Moves on as soon as everyone present has done their part. */
+function advance(r: Room, c: Ctx): Effect[] {
+  const p = playing(r).filter(x => present(x, c));
+  if (!p.length) return [];
+  if (r.phase === 'question' && p.every(x => r.entries[x.id]?.locked)) return endQuestion(r, c);
+  if (r.phase === 'vote') return closeVote(r, c, false);
+  if (r.phase === 'reveal' && p.every(x => r.ready.includes(x.id))) return endReveal(r, c);
+  return [];
+}
+
+function timeout(r: Room, c: Ctx): Effect[] {
+  switch (r.phase) {
+    case 'theme': chooseTheme(r, c, r.offered[Math.floor(c.random() * r.offered.length)]); return [];
+    case 'band': return chooseBand(r, BANDS[Math.floor(c.random() * 3)]);
+    case 'question': return endQuestion(r, c);
+    case 'vote': return closeVote(r, c, true);
+    case 'reveal': return endReveal(r, c);
+    default: r.deadline = 0; return [];
+  }
+}
+
+export function cleanOptions(o: Partial<Options>, old: Options): Options {
+  const n = (v: unknown, min: number, max: number, d: number) => (Number.isInteger(v) ? Math.min(max, Math.max(min, v as number)) : d);
+  const themes = Array.isArray(o.themes) ? [...new Set(o.themes.filter(t => typeof t === 'string' && Object.hasOwn(THEMES, t)))] : old.themes;
+  return {
+    rounds: n(o.rounds, 3, 20, old.rounds),
+    seconds: n(o.seconds, 15, 60, old.seconds),
+    mode: o.mode === 'vote' || o.mode === 'auto' || o.mode === 'arbitre' ? o.mode : old.mode,
+    wagers: typeof o.wagers === 'boolean' ? o.wagers : old.wagers,
+    themes: themes.length >= 3 ? themes : old.themes,
+  };
+}
+
+export function apply(r: Room, e: Event, c: Ctx): Effect[] {
+  if (e.t === 'tick') {
+    const host = r.players.find(p => p.id === r.hostId);
+    if (!host || host.left || (!host.connected && c.now - host.offAt > HOST_AWAY)) passHost(r);
+    return r.deadline && c.now >= r.deadline + (r.phase === 'question' ? GRACE : 0) ? timeout(r, c) : advance(r, c);
+  }
+  if (e.t === 'question') {
+    if (r.phase !== 'loading') return [];
+    // No question could be found: give the round back rather than lose it.
+    if (!e.question) { r.round--; nextRound(r, c); return []; }
+    r.question = e.question;
+    r.used.push(e.question.id);
+    r.phase = 'question';
+    r.deadline = c.now + r.options.seconds * 1000;
+    return [];
+  }
+  if (e.t === 'join') {
+    if (find(r, e.id) || r.players.filter(p => !p.left).length >= MAX_PLAYERS) return [];
+    const started = r.phase !== 'lobby';
+    r.players.push({
+      id: e.id, name: cleanName(r, e.name), key: e.key, connected: true, offAt: 0, left: false,
+      watching: started, late: started && r.phase !== 'final', score: 0, correct: 0, weight: 0, wagers: 0, contests: 0,
+    });
+    r.hostId ||= e.id;
+    return [];
+  }
+  const p = find(r, e.id);
+  if (!p) return [];
+  const entry = r.entries[p.id], host = r.hostId === p.id;
+  switch (e.t) {
+    case 'online':
+      // A room nobody was watching stands still: give the first person back a moment.
+      if (!r.players.some(x => x.connected) && r.deadline) r.deadline = Math.max(r.deadline, c.now + 8000);
+      p.connected = true; p.offAt = 0;
+      return [];
+    case 'offline':
+      p.connected = false; p.offAt = c.now;
+      return advance(r, c);
+    case 'leave':
+      p.left = true; p.connected = false;
+      if (host) passHost(r);
+      if (r.phase === 'lobby') r.players = r.players.filter(x => x !== p);
+      if (r.masterId === p.id && (r.phase === 'theme' || r.phase === 'band')) r.deadline = Math.min(r.deadline, c.now + TIME.away);
+      return advance(r, c);
+    case 'configure':
+      if (host && r.phase === 'lobby') r.options = cleanOptions(e.options, r.options);
+      return [];
+    case 'start':
+      if (host && r.phase === 'lobby' && (r.solo || r.players.filter(x => x.connected).length >= 2)) nextRound(r, c);
+      return [];
+    case 'theme':
+      if (r.phase === 'theme' && r.masterId === p.id && r.offered.includes(e.theme)) chooseTheme(r, c, e.theme);
+      return [];
+    case 'band':
+      return r.phase === 'band' && r.masterId === p.id && BANDS.includes(e.band) ? chooseBand(r, e.band) : [];
+    case 'draft':
+      if (r.phase === 'question' && entry && !entry.locked) entry.text = e.text.slice(0, MAX_TEXT);
+      return [];
+    case 'lock':
+      if (r.phase !== 'question' || !entry || entry.locked) return [];
+      entry.text = e.text.slice(0, MAX_TEXT);
+      entry.locked = true;
+      entry.wager = e.wager && r.options.wagers && !!entry.text.trim() && p.wagers < MAX_WAGERS;
+      return advance(r, c);
+    case 'vote': {
+      const b = r.ballots[e.ballot];
+      if (r.phase !== 'vote' || !b || b.result !== null || !voters(r, b).some(x => x.id === p.id)) return [];
+      b.votes[p.id] = e.yes;
+      return advance(r, c);
+    }
+    case 'contest':
+      if (!canContest(r, p)) return [];
+      p.contests++;
+      entry.voted = true;
+      r.ballots.push({ text: entry.text.trim(), pids: [p.id], votes: {}, result: null });
+      return [];
+    case 'ready':
+      if (r.phase === 'reveal' && entry && !r.ready.includes(p.id)) r.ready.push(p.id);
+      return advance(r, c);
+    case 'again':
+      if (!host || r.phase !== 'final') return [];
+      r.players = r.players.filter(x => !x.left);
+      for (const x of r.players) Object.assign(x, { score: 0, correct: 0, weight: 0, wagers: 0, contests: 0, late: false, watching: false });
+      Object.assign(r, { phase: 'lobby', round: 0, deadline: 0, masterId: '' });
+      if (r.solo) nextRound(r, c);
+      return [];
+  }
+}
+
+const canContest = (r: Room, p: Player) => {
+  const e = r.entries[p.id];
+  return r.phase === 'reveal' && !r.solo && r.options.mode !== 'auto' && e?.verdict === 'wrong' && !e.voted && p.contests < MAX_CONTESTS;
+};
+
+/** Best first. Players who joined late come after, unranked. */
+export const ranking = (r: Room) => r.players.filter(p => !p.left || p.score !== 0)
+  .sort((a, b) => Number(a.late) - Number(b.late) || b.score - a.score || b.correct - a.correct || b.weight - a.weight);
+
+/** Everything one player is allowed to see, and nothing more. */
+export function view(r: Room, id: string, now: number) {
+  const open = r.phase === 'vote' || r.phase === 'reveal', done = r.phase === 'reveal';
+  const q = r.question, me = find(r, id), mine = r.entries[id];
+  return {
+    now, code: r.code, solo: r.solo, phase: r.phase, deadline: r.deadline, options: r.options, hostId: r.hostId, masterId: r.masterId, round: r.round,
+    offered: r.phase === 'theme' ? r.offered : [], theme: r.theme, band: r.band, ready: r.ready,
+    question: q && { id: q.id, text: q.text, points: pointsFor(q.difficulty), answer: open ? q.answers[0] : null },
+    you: me ? {
+      id, text: mine?.text ?? '', locked: !!mine?.locked, wager: !!mine?.wager, watching: me.watching,
+      wagersLeft: r.options.wagers ? MAX_WAGERS - me.wagers : 0, canContest: canContest(r, me), contested: r.phase === 'reveal' && r.ballots.some(b => b.result === null && b.pids.includes(id)),
+    } : null,
+    players: (r.phase === 'final' ? ranking(r) : r.players.filter(p => !p.left)).map(p => {
+      const e = r.entries[p.id];
+      return {
+        id: p.id, name: p.name, connected: p.connected, watching: p.watching, late: p.late, left: p.left, correct: p.correct,
+        score: p.score + (done && e ? e.gain : 0), locked: !!e?.locked,
+        answer: done && e ? { text: e.text, verdict: e.verdict, gain: e.gain, rare: e.rare, wager: e.wager } : null,
+      };
+    }),
+    ballots: r.phase !== 'vote' ? [] : r.ballots.map((b, i) => ({
+      i, text: b.text, mine: b.pids.includes(id), open: b.result === null, canVote: voters(r, b).some(p => p.id === id), vote: b.votes[id] ?? null,
+    })).filter(b => b.open),
+  };
+}
+export type View = ReturnType<typeof view>;

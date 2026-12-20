@@ -1,0 +1,29 @@
+{
+  "name": "kwiz",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev:server": "npm run build:server && node dist/server/main.js",
+    "dev:web": "vite apps/web",
+    "check": "tsc --noEmit",
+    "test": "vitest run",
+    "build:server": "esbuild apps/server/main.ts --bundle --platform=node --target=node20 --format=esm --minify-syntax --banner:js=\"import{createRequire as r}from'node:module';const require=r(import.meta.url);\" --outfile=dist/server/main.js",
+    "build:web": "vite build apps/web"
+  },
+  "dependencies": {
+    "@azure/cosmos": "^4.10.4",
+    "@fontsource/cabin": "^5.3.1",
+    "@fontsource/caveat-brush": "^5.3.1",
+    "preact": "^11.3.0",
+    "ws": "^8.23.4"
+  },
+  "devDependencies": {
+    "@preact/preset-vite": "^2.10.6",
+    "@types/node": "^22.20.8",
+    "@types/ws": "^8.18.2",
+    "esbuild": "^0.28.2",
+    "typescript": "^5.9.3",
+    "vite": "^6.4.6",
+    "vitest": "^3.2.7"
+  }
+}
