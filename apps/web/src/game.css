@@ -26,8 +26,8 @@ input,select{accent-color:#8a1f38}
 .word{position:relative}
 .word.x2::after{content:'×2';position:absolute;right:-5cqw;top:-16cqh;display:grid;place-items:center;width:max(30px,26cqw);aspect-ratio:1;border:2px solid #7a4a08;border-radius:50%;background:#f4b63f;color:#4a1020;font:700 max(14px,12cqw)/1 Cabin,sans-serif;animation:land .55s cubic-bezier(.2,1.4,.4,1) both}
 .word.played span{color:#ffe08a}
-.word.yes::before,.word.no::before{content:'';position:absolute;left:-5cqw;top:-16cqh;width:max(30px,26cqw);aspect-ratio:1;border-radius:50%;background:#1f7a4d center/62% no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 13l5.5 5.5L20 6.5'/%3E%3C/svg%3E");animation:land .5s .35s cubic-bezier(.2,1.4,.4,1) both}
-.word.no::before{background-color:#b3261e;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='4' stroke-linecap='round'%3E%3Cpath d='M5.5 5.5l13 13M18.5 5.5l-13 13'/%3E%3C/svg%3E")}
+.word.yes::before,.word.no::before{content:'';position:absolute;left:-5cqw;top:-16cqh;width:max(30px,26cqw);aspect-ratio:1;border-radius:50%;background:#1f7a4d center/62% no-repeat url("/tick.svg");animation:land .5s .35s cubic-bezier(.2,1.4,.4,1) both}
+.word.no::before{background-color:#b3261e;background-image:url("/cross.svg")}
 .word.place::before{content:none}
 @keyframes land{0%{opacity:0;scale:2.6;rotate:-25deg}60%{opacity:1}100%{opacity:1;scale:1;rotate:0deg}}
 
