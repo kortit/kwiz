@@ -6,7 +6,7 @@ export type Link = 'idle' | 'opening' | 'open' | 'lost';
 export interface State { link: Link; view: View | null; error: string; signin?: boolean }
 type First = { t: 'create'; name: string; solo: boolean } | { t: 'join'; code: string; name: string } | { t: 'queue'; token: string; name: string } | { t: 'resume'; code: string; token: string };
 type Act = { t: 'start' | 'ready' | 'contest' | 'back' | 'again' | 'report' } | { t: 'configure'; options: Partial<Options> } | { t: 'theme'; theme: string }
-  | { t: 'band'; band: string } | { t: 'draft'; text: string } | { t: 'lock'; text: string; wager: boolean } | { t: 'vote'; ballot: number; yes: boolean };
+  | { t: 'band'; band: string } | { t: 'draft'; text: string } | { t: 'joker'; on: boolean } | { t: 'lock'; text: string } | { t: 'vote'; ballot: number; yes: boolean };
 
 const ERRORS: Record<string, string> = {
   unknown: "Aucune table n'a ce code. Vérifie-le avec la personne qui t'invite.",
@@ -107,6 +107,8 @@ export function leave() {
   if (w) { w.onclose = w.onmessage = null; setTimeout(() => w.close(), 200); }
   end();
 }
+/** Going back to a seat we had, rather than asking for a new one. */
+export const returning = () => !first;
 export const clearError = () => set({ error: '' });
 
 /** Phones freeze sockets without closing them: check when the page comes back, and every 20 s. */

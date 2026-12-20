@@ -9,7 +9,9 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { MAX_PLAYERS, MAX_TEXT, MIN_PUBLIC, type Mode, type View } from '../../../packages/rules/game.ts';
 import { THEMES } from '../../../packages/rules/themes.ts';
 import * as account from './account.ts';
-import { act, clearError, comeBack, enter, leave, serverNow, subscribe, wake, type State } from './net.ts';
+import { act, clearError, comeBack, enter, leave, returning as isReturning, serverNow, subscribe, wake, type State } from './net.ts';
+import { Cross, Google, Joker as JokerIcon, Moon, Nothing, Pen, Sun, Tick } from './icons.tsx';
+import * as fx from './fx.ts';
 import * as scene from './scene.js';
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -23,7 +25,7 @@ const rank = (i: number) => (i ? `${i + 1}e` : '1er');
 const remember = (k: string, v?: string) => { try { if (v !== undefined) localStorage.setItem(k, v); return localStorage.getItem(k) ?? ''; } catch { return ''; } };
 
 type Player = View['players'][number];
-type Dialog = { kind: 'create' } | { kind: 'solo' } | { kind: 'public' } | { kind: 'join'; code: string };
+type Dialog = { kind: 'create' } | { kind: 'solo' } | { kind: 'public' } | { kind: 'join'; code: string } | { kind: 'me' };
 
 /* ------------------------------------------------ the customers at the bar */
 const SEATS = [1, 0, 2];  // Tom first, then Léa, then Inès
@@ -40,14 +42,15 @@ function paint(v: View | null) {
       scene.feel(seat, v.solo && v.phase === 'reveal' && me?.answer ? (me.answer.verdict === 'ok' ? 'happy' : 'sad') : '');
       return;
     }
-    const a = p.answer;
+    const a = p.answer, x2 = p.joker ? ' x2' : '';
     if (!p.connected) scene.write(seat, p.name, 'absent', 'wait');
     else if (p.watching) scene.write(seat, p.name, 'regarde', 'wait');
     else if (v.phase === 'theme' || v.phase === 'band') scene.write(seat, p.name, p.id === v.masterId ? 'choisit…' : '', 'wait');
-    else if (v.phase === 'question') scene.write(seat, p.name, p.locked ? 'prêt !' : '…', 'wait');
-    else if (v.phase === 'vote') scene.write(seat, p.name, '?', 'wait');
-    else if (v.phase === 'reveal') scene.write(seat, p.name, a?.text || 'rien', a?.verdict === 'ok' ? 'yes' : a?.verdict === 'none' ? 'wait' : 'no');
-    else if (v.phase === 'final') scene.write(seat, p.name, p.late ? pts(p.score) : rank(v.players.indexOf(p)), 'yes');
+    else if (v.phase === 'joker') scene.write(seat, p.name, p.joker ? 'Joker !' : p.locked ? 'sans joker' : '…', p.joker ? 'played x2' : 'wait');
+    else if (v.phase === 'question') scene.write(seat, p.name, p.locked ? 'prêt !' : '…', 'wait' + x2);
+    else if (v.phase === 'vote') scene.write(seat, p.name, '?', 'wait' + x2);
+    else if (v.phase === 'reveal') scene.write(seat, p.name, a?.text || 'rien', (a?.verdict === 'ok' ? 'yes' : a?.verdict === 'none' ? 'wait' : 'no') + x2);
+    else if (v.phase === 'final') scene.write(seat, p.name, p.late ? pts(p.score) : rank(v.players.indexOf(p)), 'yes place');
     else scene.write(seat, p.name, '');
     scene.feel(seat, v.phase === 'question' && !p.locked && p.connected && !p.watching ? 'write'
       : v.phase === 'reveal' && a ? (a.verdict === 'ok' ? 'happy' : 'sad') : v.phase === 'final' && v.players.indexOf(p) === 0 ? 'happy' : '');
@@ -69,58 +72,62 @@ function Head({ v, children, bar }: { v: View; children: ComponentChildren; bar?
 const Waiting = ({ children }: { children: ComponentChildren }) => <p class="waiting" role="status">{children}</p>;
 
 /* ------------------------------------------------ cards, one per phase */
-function Door({ d, busy, error, close }: { d: Dialog; busy: boolean; error: string; close: () => void }) {
-  const [name, setName] = useState(remember('kwiz.name')), [code, setCode] = useState(d.kind === 'join' ? d.code : '');
+type Me = { name: string; signed: boolean };
+const Name = ({ value, set, label = 'Ton prénom ou pseudo' }: { value: string; set: (s: string) => void; label?: string }) =>
+  <label>{label}<input class="name" value={value} onInput={e => set(e.currentTarget.value)} required maxLength={16} autoComplete="nickname" /></label>;
+const toEntry = (d: Dialog, name: string, code = '') => enter(d.kind === 'public' ? { t: 'queue', token: account.session(), name }
+  : d.kind === 'join' ? { t: 'join', code, name } : { t: 'create', name, solo: d.kind === 'solo' });
+
+/** Asks for what is still missing before sitting down: a table code, or a nickname the first time. */
+function Door({ d, me, rename, busy, error, close }: { d: Dialog; me: Me; rename: (n: string) => void; busy: boolean; error: string; close: () => void }) {
+  const [name, setName] = useState(me.name), [code, setCode] = useState(d.kind === 'join' ? d.code : '');
   const go = (e: SubmitEvent) => {
     e.preventDefault();
     const n = name.trim();
     if (!n) return;
-    remember('kwiz.name', n);
-    enter(d.kind === 'join' ? { t: 'join', code, name: n } : { t: 'create', name: n, solo: d.kind === 'solo' });
+    rename(n);
+    toEntry(d, n, code);
   };
   return <form class="door" onSubmit={go}>
-    <h2>{d.kind === 'create' ? 'Ouvrir une table' : d.kind === 'solo' ? "S'entraîner seul" : 'Rejoindre une table'}</h2>
+    <h2>{{ create: 'Ouvrir une table', solo: "S'entraîner seul", public: 'Jouer en salon public', join: 'Rejoindre une table', me: '' }[d.kind]}</h2>
     {d.kind === 'join' && <label>Code de la table<input class="code" value={code} onInput={e => setCode(e.currentTarget.value.toUpperCase())} required maxLength={8} autoComplete="off" autoCapitalize="characters" spellcheck={false} /></label>}
-    <label>Ton prénom ou pseudo<input value={name} onInput={e => setName(e.currentTarget.value)} required maxLength={16} autoComplete="nickname" /></label>
+    <Name value={name} set={setName} label={d.kind === 'public' ? 'Ton pseudo, visible de tous' : undefined} />
     {error && <p class="error" role="alert">{error}</p>}
     <div class="row">
-      <button class="go" disabled={busy}>{busy ? 'Le bistrot ouvre…' : d.kind === 'join' ? "S'asseoir" : d.kind === 'solo' ? 'Commencer' : 'Ouvrir la table'}</button>
+      <button class="go" disabled={busy}>{busy ? 'Le bistrot ouvre…' : { create: 'Ouvrir la table', solo: 'Commencer', public: 'Trouver une table', join: "S'asseoir", me: '' }[d.kind]}</button>
       <button type="button" class="quiet" onClick={close}>Retour</button>
     </div>
   </form>;
 }
 
-const Google = () => <svg viewBox="0 0 48 48" width="20" height="20" aria-hidden="true">
-  <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
-  <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
-  <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
-  <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" /></svg>;
+const BLOCKED = 'Ton navigateur bloque la connexion. Essaie hors navigation privée.';
+const Legal = () => <p class="hint legal">Google ne nous donne ni ton nom ni ton adresse e-mail. On garde ton pseudo et un code qui reconnaît ton compte. Tu pourras les supprimer dans ton profil.</p>;
 
-function Public({ busy, error, setError, close }: { busy: boolean; error: string; setError: (s: string) => void; close: () => void }) {
-  const [name, setName] = useState(remember('kwiz.name')), [signed, setSigned] = useState(!!account.session()), [sure, setSure] = useState(false);
-  if (!signed) return <><h2>Jouer en salon public</h2>
+function SignIn({ error, setError, close }: { error: string; setError: (s: string) => void; close: () => void }) {
+  return <><h2>Jouer en salon public</h2>
     <p>Tu joues avec des inconnus, à partir de {MIN_PUBLIC} joueurs. Il faut un compte pour entrer.</p>
     {error && <p class="error" role="alert">{error}</p>}
-    <div class="row"><button class="google" onClick={() => { account.goToGoogle().catch(() => setError("Ton navigateur bloque la connexion. Essaie hors navigation privée.")); }}><Google />Continuer avec Google</button>
-      <button class="quiet" onClick={close}>Retour</button></div>
-    <p class="hint legal">Google ne nous donne ni ton nom ni ton adresse e-mail. On garde ton pseudo et un code qui reconnaît ton compte. Tu pourras les supprimer ici.</p></>;
-  const go = (e: SubmitEvent) => {
-    e.preventDefault();
-    const n = name.trim();
-    if (!n) return;
-    remember('kwiz.name', n);
-    enter({ t: 'queue', token: account.session(), name: n });
-  };
+    <div class="row"><button class="google" onClick={() => { account.goToGoogle('public').catch(() => setError(BLOCKED)); }}><Google />Continuer avec Google</button>
+      <button class="quiet" onClick={close}>Retour</button></div><Legal /></>;
+}
+
+/** The player's nickname, and their account if they have one. */
+function Profile({ me, rename, signedOut, error, setError, close }: { me: Me; rename: (n: string) => void; signedOut: () => void; error: string; setError: (s: string) => void; close: () => void }) {
+  const [name, setName] = useState(me.name), [sure, setSure] = useState(false);
   const remove = async () => {
     if (!sure) return setSure(true);
-    if (await account.remove()) setSigned(false); else setError("La suppression n'a pas marché. Réessaie.");
+    if (await account.remove()) { signedOut(); close(); } else setError("La suppression n'a pas marché. Réessaie.");
   };
-  return <form class="door" onSubmit={go}><h2>Jouer en salon public</h2>
-    <label>Ton pseudo, visible de tous<input value={name} onInput={e => setName(e.currentTarget.value)} required maxLength={16} autoComplete="nickname" /></label>
+  return <form class="door" onSubmit={e => { e.preventDefault(); if (name.trim()) { rename(name.trim()); close(); } }}>
+    <h2>{me.name ? 'Ton profil' : 'Comment on t\'appelle ?'}</h2>
+    <Name value={name} set={setName} label="Ton pseudo" />
+    <p class="hint">{me.signed ? 'Enregistré sur ton compte : tu le retrouves sur tous tes appareils.' : 'Gardé sur cet appareil. Connecte-toi pour le retrouver partout.'}</p>
     {error && <p class="error" role="alert">{error}</p>}
-    <div class="row"><button class="go" disabled={busy}>{busy ? 'Le bistrot ouvre…' : 'Trouver une table'}</button><button type="button" class="quiet" onClick={close}>Retour</button></div>
-    <div class="row legal"><button type="button" class="link" onClick={() => { account.signOut(); setSigned(false); }}>Se déconnecter</button>
-      <button type="button" class="link" onClick={remove}>{sure ? 'Confirmer la suppression' : 'Supprimer mon compte'}</button></div>
+    <div class="row"><button class="go">Enregistrer</button>
+      {!me.signed && account.ready && <button type="button" class="google" onClick={() => { account.goToGoogle('menu').catch(() => setError(BLOCKED)); }}><Google />Se connecter avec Google</button>}
+      <button type="button" class="quiet" onClick={close}>Retour</button></div>
+    {me.signed ? <div class="row legal"><button type="button" class="link" onClick={() => { account.signOut(); signedOut(); close(); }}>Se déconnecter</button>
+      <button type="button" class="link" onClick={remove}>{sure ? 'Confirmer la suppression' : 'Supprimer mon compte'}</button></div> : account.ready && <Legal />}
   </form>;
 }
 
@@ -158,7 +165,7 @@ function Lobby({ v }: { v: View }) {
         <label>Temps par question{pick('seconds', [15, 20, 30, 45, 60], 's')}</label>
         <label>Réponses presque justes<select disabled={!host} value={o.mode} onChange={e => act({ t: 'configure', options: { mode: e.currentTarget.value as Mode } })}>
           <option value="vote">Les joueurs votent</option><option value="arbitre">L'hôte décide</option><option value="auto">Automatique</option></select></label>
-        <label class="check"><input type="checkbox" disabled={!host} checked={o.wagers} onChange={e => act({ t: 'configure', options: { wagers: e.currentTarget.checked } })} />Mises ×2</label>
+        <label class="check"><input type="checkbox" disabled={!host} checked={o.wagers} onChange={e => act({ t: 'configure', options: { wagers: e.currentTarget.checked } })} />Jokers ×2, trois chacun</label>
       </div>
       <fieldset disabled={!host}><legend>Thèmes, trois au minimum</legend>
         {Object.entries(THEMES).map(([id, t]) => <label class="chip"><input type="checkbox" checked={o.themes.includes(id)} onChange={e => { if (o.themes.length <= 3 && o.themes.includes(id)) e.currentTarget.checked = true; else toggle(id); }} /><span>{t.name}</span></label>)}</fieldset>
@@ -184,27 +191,44 @@ function Choice({ v }: { v: View }) {
 
 const About = ({ v }: { v: View }) => <>{THEMES[v.theme]?.name}, {BAND[v.band].toLowerCase()}, {pts(v.question!.points)}</>;
 
+/** Played before the question, knowing only the theme and the points. */
+function Joker({ v }: { v: View }) {
+  const you = v.you!, p = v.question!.points, card = useRef<HTMLDivElement>(null), before = useRef(you.wager);
+  useEffect(() => { if (you.wager && !before.current) fx.play('joker', card.current); before.current = you.wager; }, [you.wager]);
+  const played = v.players.filter(x => x.joker && x.id !== you.id), wait = v.players.some(x => x.connected && !x.watching && !x.locked);
+  return <>{wait ? <Head v={v} bar={10}><About v={v} /></Head> : <><header><span><About v={v} /></span></header><div class="time" /></>}
+    <div class={`joker ${you.wager ? 'on' : ''}`}>
+      <div class="jcard" ref={card}><i /><JokerIcon /><b>×2</b></div>
+      <div><h2>{you.watching ? 'Les jokers se jouent maintenant' : you.wager ? 'Joker joué !' : you.chose ? (you.wagersLeft ? 'Sans joker cette fois' : 'Tu n\'as plus de joker') : 'Tu joues un joker ?'}</h2>
+        {!you.watching && (you.wager || !you.chose) && <p class="stakes"><span class="up"><Tick />Juste {signed(p * 2)}</span><span class="down"><Cross />Faux ou rien {signed(-p)}</span></p>}</div>
+    </div>
+    {!you.chose && !you.watching && <div class="row"><button class="go gold" onClick={() => act({ t: 'joker', on: true })}><JokerIcon />Jouer un joker</button>
+      <button class="quiet" onClick={() => act({ t: 'joker', on: false })}>Sans joker</button>
+      <span class="hint">Encore {you.wagersLeft} joker{you.wagersLeft > 1 ? 's' : ''}</span></div>}
+    {played.length > 0 && <ul class="people jokers">{played.map(x => <li key={x.id}><JokerIcon />{x.name}</li>)}</ul>}
+    {(you.chose || you.watching) && <Waiting>{wait ? 'On attend les autres.' : 'La question arrive.'}</Waiting>}</>;
+}
+
 function Ask({ v }: { v: View }) {
-  const you = v.you!, [text, setText] = useState(you.text), [wager, setWager] = useState(false), box = useRef<HTMLInputElement>(null), timer = useRef(0);
+  const you = v.you!, [text, setText] = useState(you.text), box = useRef<HTMLInputElement>(null), timer = useRef(0);
   useEffect(() => { if (matchMedia('(hover: hover)').matches) box.current?.focus({ preventScroll: true }); return () => clearTimeout(timer.current); }, []);
   const type = (s: string) => {
     setText(s);
     clearTimeout(timer.current);
     timer.current = window.setTimeout(() => act({ t: 'draft', text: s }), 250);
   };
-  const lock = (e: SubmitEvent) => { e.preventDefault(); clearTimeout(timer.current); box.current?.blur(); act({ t: 'lock', text, wager }); };
+  const lock = (e: SubmitEvent) => { e.preventDefault(); clearTimeout(timer.current); box.current?.blur(); act({ t: 'lock', text }); };
   const wait = v.players.filter(p => p.connected && !p.watching && !p.locked).map(p => p.name), p = v.question!.points;
   return <><Head v={v} bar={v.options.seconds}><About v={v} /></Head>
     <h2>{tidy(v.question!.text)}</h2>
     {you.watching ? <Waiting>Tu joues à partir de la prochaine manche.</Waiting> : you.locked
-      ? <><p class="mine">{you.text || 'Pas de réponse'}{you.wager && <small>mise ×2</small>}</p>{wait.length > 0 && <Waiting>On attend {wait.length > 3 ? `${wait.length} joueurs` : wait.join(', ')}.</Waiting>}</>
+      ? <><p class="mine">{you.text || 'Pas de réponse'}</p>{wait.length > 0 && <Waiting>On attend {wait.length > 3 ? `${wait.length} joueurs` : wait.join(', ')}.</Waiting>}</>
       : <form onSubmit={lock}>
         <div class="reply"><label class="sr" for="rep">Ta réponse</label>
           <input id="rep" ref={box} value={text} onInput={e => type(e.currentTarget.value)} placeholder="Écris ta réponse" maxLength={MAX_TEXT} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellcheck={false} enterkeyhint="send" />
           <button class="go">{text.trim() ? 'Valider' : 'Passer'}</button></div>
-        {you.wagersLeft > 0 && <label class="wager"><input type="checkbox" checked={wager} onChange={e => setWager(e.currentTarget.checked)} />
-          <span>Miser ×2<small>Juste : {signed(p * 2)}. Faux : {signed(-p)}. Encore {you.wagersLeft} mise{you.wagersLeft > 1 ? 's' : ''}.</small></span></label>}
-      </form>}</>;
+      </form>}
+    {you.wager && <p class="ribbon"><JokerIcon /><b>Joker ×2</b><span>Juste {signed(p * 2)}, sinon {signed(-p)}</span></p>}</>;
 }
 
 function Vote({ v }: { v: View }) {
@@ -217,14 +241,20 @@ function Vote({ v }: { v: View }) {
 }
 
 function Reveal({ v }: { v: View }) {
-  const me = v.players.find(p => p.id === v.you?.id), a = me?.answer, ready = v.ready.includes(v.you?.id ?? ''), [reported, setReported] = useState(false);
-  const title = !a ? 'La réponse' : a.verdict === 'ok' ? (a.rare ? 'Trouvaille ! Personne d\'autre ne l\'avait.' : 'Bien vu !') : a.verdict === 'none' ? 'Pas de réponse cette fois.' : a.wager ? 'Raté, et la mise est perdue.' : 'Raté.';
+  const me = v.players.find(p => p.id === v.you?.id), a = me?.answer, ready = v.ready.includes(v.you?.id ?? ''), [reported, setReported] = useState(false), banner = useRef<HTMLDivElement>(null);
+  const how = a?.verdict === 'ok' ? 'good' : a?.verdict === 'wrong' || a?.wager ? 'bad' : 'none';
+  useEffect(() => { if (a && how !== 'none') fx.play(how, banner.current, a.wager || a.rare); }, []);
+  const title = how === 'good' ? (a!.wager ? 'Joker gagnant !' : a!.rare ? 'Trouvaille !' : 'Bien vu !') : a?.verdict === 'none' ? 'Pas de réponse' : 'Raté !';
+  const more = how === 'good' ? (a!.rare ? 'Personne d\'autre ne l\'avait.' : '') : a?.wager ? 'Le joker est perdu.' : '';
   const others = v.players.filter(p => p.answer && p.id !== me?.id);
   return <><Head v={v}><About v={v} /></Head>
+    {a && <div class={`verdict ${how}`} role="status" ref={banner}>{how === 'good' ? <Tick /> : how === 'bad' ? <Cross /> : <Nothing />}
+      <div><b>{title}</b>{more && <small>{more}</small>}</div>{(a.gain !== 0 || how !== 'none') && <em>{a.wager && <JokerIcon />}{signed(a.gain)}</em>}</div>}
     <p class="question">{tidy(v.question!.text)}</p>
     <p class="truth big">{v.question!.answer}</p>
-    <p class="result" role="status"><b>{title}</b> {a && a.gain !== 0 && <em class={a.gain > 0 ? 'up' : 'down'}>{signed(a.gain)}</em>}{a && a.verdict === 'wrong' && <span class="yours">Tu avais écrit « {a.text} ».</span>}</p>
-    {others.length > 0 && <ul class="answers">{others.map(p => <li><b>{p.name}</b><span class={p.answer!.verdict === 'ok' ? '' : 'miss'}>{p.answer!.text || 'rien'}</span><em class={p.answer!.gain > 0 ? 'up' : p.answer!.gain < 0 ? 'down' : ''}>{signed(p.answer!.gain)}</em></li>)}</ul>}
+    {a?.verdict === 'wrong' && <p class="yours">Tu avais écrit « <s>{a.text}</s> ».</p>}
+    {others.length > 0 && <ul class="answers">{others.map(p => { const o = p.answer!, right = o.verdict === 'ok'; return <li class={right ? 'right' : ''}>{right ? <Tick /> : o.verdict === 'none' ? <Nothing /> : <Cross />}<b>{p.name}</b>
+      <span class={right ? '' : o.text ? 'miss' : 'hint'}>{o.text || 'rien'}</span><em class={o.gain > 0 ? 'up' : o.gain < 0 ? 'down' : ''}>{o.wager && <JokerIcon />}{signed(o.gain)}</em></li>; })}</ul>}
     <div class="row">
       {!v.you?.watching && <button class="go" disabled={ready} onClick={() => act({ t: 'ready' })}>{ready ? 'On attend les autres' : v.round === v.options.rounds ? 'Voir le classement' : 'Manche suivante'}</button>}
       {v.you?.canContest && <button class="quiet" onClick={() => act({ t: 'contest' })}>Contester</button>}
@@ -247,6 +277,7 @@ function Card({ v }: { v: View }) {
     case 'lobby': return v.public ? <Hall v={v} /> : <Lobby v={v} />;
     case 'theme': case 'band': return <Choice v={v} />;
     case 'loading': return <Waiting>La question arrive.</Waiting>;
+    case 'joker': return <Joker key={v.round} v={v} />;
     case 'question': return <Ask key={v.question!.id} v={v} />;
     case 'vote': return <Vote v={v} />;
     case 'reveal': return <Reveal key={v.question!.id} v={v} />;
@@ -255,7 +286,7 @@ function Card({ v }: { v: View }) {
 }
 
 /* ------------------------------------------------ top bar and menu */
-function Top({ v, link }: { v: View | null; link: State['link'] }) {
+function Top({ v, link, me, open }: { v: View | null; link: State['link']; me: Me | null; open: () => void }) {
   const [day, setDay] = useState(() => remember('kwiz.day') === '1'), [sure, setSure] = useState(false);
   useEffect(() => { scene.light(day); remember('kwiz.day', day ? '1' : '0'); }, [day]);
   useEffect(() => { if (sure) { const t = setTimeout(() => setSure(false), 3000); return () => clearTimeout(t); } }, [sure]);
@@ -263,7 +294,10 @@ function Top({ v, link }: { v: View | null; link: State['link'] }) {
   return <><div class="bar">
     {v && <button class="pill" onClick={() => (sure || !playing ? leave() : setSure(true))}>{sure ? 'Vraiment ?' : 'Quitter'}</button>}
     {playing && <ul class="scores" aria-label="Scores">{[...v.players].sort((a, b) => b.score - a.score).map(p => <li key={p.id} class={`${p.id === v.you?.id ? 'me' : ''} ${p.connected ? '' : 'off'}`}>{p.name} <b>{plain(p.score)}</b></li>)}</ul>}
-    <button class={`pill end ${playing ? 'spare' : ''}`} aria-label={day ? 'Passer au soir' : "Passer à l'après-midi"} onClick={() => setDay(!day)}>{day ? 'Soir' : 'Après-midi'}</button></div>
+    {me && (me.name || me.signed) && <button class="pill who" aria-label={`Ton profil, ${me.name}`} onClick={open}><span>{me.name || 'Choisis ton pseudo'}</span><Pen /></button>}
+    <span class="end" />
+    {me && !me.signed && account.ready && <button class="pill google" onClick={() => { account.goToGoogle('menu').catch(open); }}><Google /><span>Se connecter<span class="long"> avec Google</span></span></button>}
+    <button class={`pill round ${playing ? 'spare' : ''}`} title={day ? 'Passer au soir' : "Passer à l'après-midi"} aria-label={day ? 'Passer au soir' : "Passer à l'après-midi"} onClick={() => setDay(!day)}>{day ? <Moon /> : <Sun />}</button></div>
     {link === 'lost' && <p class="lost" role="alert">Connexion perdue, on te ramène à ta table…</p>}</>;
 }
 
@@ -281,33 +315,55 @@ function Menu({ open }: { open: (d: Dialog) => void }) {
 
 function App() {
   const [s, setS] = useState<State>({ link: 'idle', view: null, error: '' }), [dialog, setDialog] = useState<Dialog | null>(null), [note, setNote] = useState(''), [signing, setSigning] = useState(false);
+  const [me, setMe] = useState<Me>(() => ({ name: remember('kwiz.name'), signed: !!account.session() })), edits = useRef(0);
+  const named = (name: string) => { remember('kwiz.name', name); setMe({ name, signed: !!account.session() }); };
+  /** The nickname stays on this device, and on the account for someone signed in. */
+  const rename = (name: string) => { edits.current++; named(name); if (account.session() && name !== me.name) void account.me(name); };
+  const signedOut = () => named('');
   useEffect(() => {
-    subscribe(x => { if (x.signin) account.forget(); setS(x); });
+    subscribe(x => { if (x.signin) { account.forget(); setMe(m => ({ ...m, signed: false })); } setS(x); });
     const google = account.backFromGoogle();
     if (google) {
       setSigning(true);
       void google.then(r => {
-        if ('error' in r) setNote(r.error); else if (r.name) remember('kwiz.name', r.name);
-        setSigning(false); setDialog({ kind: 'public' });
+        setSigning(false);
+        if ('error' in r) { setNote(r.error); setDialog({ kind: r.then === 'public' ? 'public' : 'me' }); return; }
+        const here = remember('kwiz.name');
+        if (!r.name && here) void account.me(here);  // a new account takes the nickname already used here
+        named(r.name || here);
+        if (r.then === 'public') setDialog({ kind: 'public' }); else if (!r.name && !here) setDialog({ kind: 'me' });
       });
       return;
     }
+    const n = edits.current;
+    // The nickname may have changed on another device.
+    if (account.session()) void account.me().then(r => { if (r === 'expired') setMe(m => ({ ...m, signed: false })); else if (r?.name && n === edits.current) named(r.name); });
     const code = location.hash.slice(1).replace(/[^a-z0-9]/gi, '').toUpperCase();
     if (code) history.replaceState(null, '', location.pathname);
     if (!comeBack()) { void wake(); if (code) setDialog({ kind: 'join', code }); }
   }, []);
-  const v = s.view, back = s.link === 'opening' && !dialog, show = !!(v || dialog || back || signing || s.error);
+  const v = s.view, back = s.link === 'opening' && !dialog, returning = isReturning(), show = !!(v || dialog || back || signing || s.error);
   useEffect(() => { if (s.signin) { setNote('Ta connexion a expiré. Reconnecte-toi.'); setDialog({ kind: 'public' }); } }, [s.signin]);
   useEffect(() => { if (v) setDialog(null); }, [!!v]);
   useEffect(() => { scene.play(show); }, [show]);
   useEffect(() => { paint(v); }, [v]);
   useEffect(() => { $('card').scrollTop = 0; }, [v?.phase, v?.round]);
   const close = () => { setDialog(null); setNote(''); if (s.link !== 'idle') leave(); clearError(); };
-  return <><Menu open={d => { clearError(); setNote(''); setDialog(d); }} />
-    {createPortal(<Top v={v} link={s.link} />, $('top'))}
+  const open = (d: Dialog) => {
+    clearError(); setNote('');
+    // Someone we know goes straight to their table.
+    const known = me.name && (d.kind === 'create' || d.kind === 'solo' || (d.kind === 'public' && me.signed) || (d.kind === 'join' && d.code));
+    if (!known) return setDialog(d);
+    setDialog(null);
+    toEntry(d, me.name, d.kind === 'join' ? d.code : '');
+  };
+  return <><Menu open={open} />
+    {createPortal(<Top v={v} link={s.link} me={show ? null : me} open={() => { setNote(''); setDialog({ kind: 'me' }); }} />, $('top'))}
     {createPortal(v ? <Card v={v} /> : signing ? <Waiting>Connexion en cours…</Waiting>
-      : dialog?.kind === 'public' ? <Public key={`public${s.signin}`} busy={s.link === 'opening'} error={note || s.error} setError={setNote} close={close} /> : dialog ? <Door key={dialog.kind} d={dialog} busy={s.link === 'opening'} error={s.error} close={close} />
-      : s.error ? <><h2>{s.error}</h2><div class="row"><button class="go" onClick={close}>Retour au menu</button></div></> : back ? <Waiting>On retrouve ta table…</Waiting> : null, $('card'))}</>;
+      : dialog?.kind === 'me' ? <Profile me={me} rename={rename} signedOut={signedOut} error={note} setError={setNote} close={close} />
+      : dialog?.kind === 'public' && !me.signed ? <SignIn error={note || s.error} setError={setNote} close={close} />
+      : dialog ? <Door key={dialog.kind} d={dialog} me={me} rename={rename} busy={s.link === 'opening'} error={note || s.error} close={close} />
+      : s.error ? <><h2>{s.error}</h2><div class="row"><button class="go" onClick={close}>Retour au menu</button></div></> : back ? <><Waiting>{returning ? 'On retrouve ta table…' : 'Le bistrot ouvre…'}</Waiting>{!returning && <button class="quiet" onClick={close}>Retour</button>}</> : null, $('card'))}</>;
 }
 
 // Phone keyboards cover the page without resizing it: lift the card above them.

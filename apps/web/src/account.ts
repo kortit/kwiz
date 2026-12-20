@@ -18,27 +18,30 @@ export function forget() { token = ''; try { localStorage.removeItem(KEY); } cat
 
 const post = (what: string, body: object) => fetch(`${BASE}/account/${what}`, { method: 'POST', body: JSON.stringify(body) });
 
-export async function goToGoogle() {
+/** Where to go on after the trip to Google: the public queue, or simply back to the menu. */
+export type Then = 'public' | 'menu';
+export async function goToGoogle(then: Then) {
   const state = random(), secret = random();
   const nonce = b64(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret))));
-  sessionStorage.setItem(TRIP, JSON.stringify({ state, secret }));
+  sessionStorage.setItem(TRIP, JSON.stringify({ state, secret, then }));
   // "openid" alone: Google tells us neither the name nor the email.
   location.assign(`${GOOGLE}?${new URLSearchParams({
     client_id: CLIENT_ID, redirect_uri: location.origin, response_type: 'id_token', scope: 'openid', state, nonce, prompt: 'select_account',
   })}`);
 }
 
-export type Back = { name: string } | { error: string };
+export type Back = ({ name: string } | { error: string }) & { then: Then };
+interface Trip { state: string; secret: string; then: Then }
 /** Called once when the page opens. Returns null unless we are coming back from Google. */
 export function backFromGoogle(): Promise<Back> | null {
   const p = new URLSearchParams(location.hash.slice(1));
   if (!p.has('state')) return null;
   history.replaceState(null, '', location.pathname);
-  let trip: { state: string; secret: string } | null = null;
+  let trip: Trip | null = null;
   try { trip = JSON.parse(sessionStorage.getItem(TRIP) ?? 'null'); sessionStorage.removeItem(TRIP); } catch { /* private mode */ }
-  return finish(p, trip);
+  return finish(p, trip).then(r => ({ ...r, then: trip?.then ?? 'menu' }));
 }
-async function finish(p: URLSearchParams, trip: { state: string; secret: string } | null): Promise<Back> {
+async function finish(p: URLSearchParams, trip: Trip | null): Promise<{ name: string } | { error: string }> {
   if (p.get('error') === 'access_denied') return { error: 'Connexion annulée.' };
   const failed = { error: "La connexion avec Google n'a pas marché. Réessaie." }, credential = p.get('id_token');
   if (!trip || trip.state !== p.get('state') || !credential) return failed;
@@ -54,6 +57,13 @@ async function finish(p: URLSearchParams, trip: { state: string; secret: string 
     await new Promise(f => setTimeout(f, 1000 * (i + 1)));  // the server may still be waking up
   }
   return { error: 'Le bistrot a un souci. Réessaie dans un instant.' };
+}
+
+/** Asks the server who we are, and saves a new nickname if there is one. Null if it can't tell right now. */
+export async function me(name = ''): Promise<{ name: string } | 'expired' | null> {
+  const t = token, r = await post('me', { token: t, name }).catch(() => null);
+  if (r?.status === 401 && t === token) { forget(); return 'expired'; }
+  return r?.ok && t === token ? await r.json() as { name: string } : null;
 }
 
 export function signOut() { const t = token; forget(); void post('signout', { token: t }).catch(() => {}); }
