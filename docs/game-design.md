@@ -181,7 +181,7 @@ Chosen by Claude to get the first version online, easy to change:
 | Wager | Set together with the answer, since a round ends as soon as everyone has locked in. Scores can go below zero |
 | More than 4 players | Three opponents at the bar, changing each round. Everyone is in the score strip and the answer list |
 | Solo practice | Added: ten questions alone, to try the game without friends |
-| Public queue | Not in the first version, because it requires sign-in |
+| Public queue | Built. Everyone gets the same settings: 10 rounds, 30 s, vote, wagers. A silent player is skipped after 2 missed questions, and the game ends if only one player is left |
 
 Still open:
 1. The licence of the original question base, before sharing the game widely.

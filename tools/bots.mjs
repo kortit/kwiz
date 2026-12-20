@@ -1,8 +1,10 @@
 /**
  * Robot players, to try a table alone or to load the server.
  * node tools/bots.mjs <code> [how many=2] [server=http://localhost:8080] [origin=http://localhost:5173]
+ * Use the word `public` as the code to send them to the public queue (only on this PC, with `npm run dev`).
  * With questions.json in the current folder, they know about half of the answers.
  */
+import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import WebSocket from 'ws';
 
@@ -10,11 +12,22 @@ const NAMES = ['Léa', 'Tom', 'Inès', 'Karim', 'Zoé', 'Hugo', 'Maya', 'Louis',
 const known = new Map(existsSync('questions.json') ? JSON.parse(readFileSync('questions.json', 'utf8')).map(q => [q.question.trim(), q.answers]) : []);
 const some = a => a[Math.floor(Math.random() * a.length)];
 
-export function bot(code, name, server, origin, { quick = false, log = () => {} } = {}) {
+/** A session for a made-up account, from the stand-in for Google in tools/dev.mjs. */
+export async function fakeSession(name, server, origin) {
+  const secret = randomBytes(32).toString('base64url'), nonce = createHash('sha256').update(secret).digest('base64url');
+  const q = new URLSearchParams({ client_id: 'kwiz-dev', redirect_uri: origin, nonce, state: 'x', sub: `robot-${name}` });
+  const there = await fetch(`http://localhost:5180/auth?${q}`, { redirect: 'manual' });
+  const credential = new URLSearchParams(there.headers.get('location').split('#')[1]).get('id_token');
+  const r = await fetch(`${server}/account/signin`, { method: 'POST', headers: { origin }, body: JSON.stringify({ credential, secret }) });
+  if (!r.ok) throw new Error(`sign-in ${r.status}`);
+  return (await r.json()).token;
+}
+
+export function bot(code, name, server, origin, { token = '', quick = false, log = () => {} } = {}) {
   const ws = new WebSocket(server.replace(/^http/, 'ws') + '/ws', { origin });
   let done = '', last = null;
   const act = m => { if (ws.readyState === 1) ws.send(JSON.stringify({ ...m, round: last.round })); };
-  ws.on('open', () => ws.send(JSON.stringify({ t: 'join', code, name })));
+  ws.on('open', () => ws.send(JSON.stringify(token ? { t: 'queue', token, name } : { t: 'join', code, name })));
   const beat = setInterval(() => { if (ws.readyState === 1) ws.send('{"t":"hb"}'); }, 20_000);
   const ping = setInterval(() => fetch(server + '/health').catch(() => {}), 60_000);
   ws.on('message', raw => {
@@ -48,6 +61,9 @@ if (process.argv[1]?.endsWith('bots.mjs')) {
     console.log('Usage: node tools/bots.mjs <code> [how many] [server] [origin]');
     process.exit(1);
   }
-  for (let i = 0; i < Number(n); i++) bot(code.toUpperCase(), NAMES[i % NAMES.length], server, origin, { log: console.log });
+  for (let i = 0; i < Number(n); i++) {
+    const name = NAMES[i % NAMES.length], token = code === 'public' ? await fakeSession(name, server, origin) : '';
+    bot(code.toUpperCase(), name, server, origin, { token, log: console.log });
+  }
   console.log(`${n} robots à la table ${code}. Ctrl+C pour les renvoyer.`);
 }

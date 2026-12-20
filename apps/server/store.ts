@@ -3,6 +3,7 @@ import { CosmosClient, type Container } from '@azure/cosmos';
 import { readFile } from 'node:fs/promises';
 import { BANDS, bandOf, type Band, type Question, type Room } from '../../packages/rules/game.ts';
 import { themesOf } from '../../packages/rules/themes.ts';
+import type { Account, Session } from './accounts.ts';
 
 export interface Feedback { questionId: string; kind: 'report' | 'alias'; text: string }
 export interface Store {
@@ -10,24 +11,35 @@ export interface Store {
   saveRoom(room: Room): Promise<void>;
   loadRoom(code: string): Promise<Room | null>;
   feedback(f: Feedback): Promise<void>;
+  loadAccount(id: string): Promise<Account | null>;
+  saveAccount(a: Account): Promise<void>;
+  dropAccount(id: string): Promise<void>;
+  loadSession(id: string): Promise<Session | null>;
+  saveSession(id: string, s: Session): Promise<void>;
+  dropSession(id: string): Promise<void>;
 }
 
 interface Row { id: string; q: string; a: string[]; d: number }
 const toQuestion = (r: Row): Question => ({ id: r.id, text: r.q, answers: r.a, difficulty: r.d });
 export const slot = (theme: string, band: Band) => `${theme}|${band}`;
 
-const ROOM_TTL = 2 * 3600;
+const ROOM_TTL = 2 * 3600, SESSION_TTL = 30 * 86400;
+const drop = (c: Container, id: string) => c.item(id, id).delete().then(() => {}, e => { if (e.code !== 404) throw e; });
 
 export class CosmosStore implements Store {
   private questions: Container;
   private rooms: Container;
   private notes: Container;
+  private accounts: Container;
+  private sessions: Container;
 
   constructor(client: CosmosClient) {
     const db = client.database('kwiz');
     this.questions = db.container('questions');
     this.rooms = db.container('rooms');
     this.notes = db.container('feedback');
+    this.accounts = db.container('players');
+    this.sessions = db.container('sessions');
   }
 
   async pick(theme: string, band: Band, exclude: string[]) {
@@ -50,6 +62,15 @@ export class CosmosStore implements Store {
   async saveRoom(room: Room) { await this.rooms.items.upsert({ id: room.code, room, ttl: ROOM_TTL }); }
   async loadRoom(code: string) { return (await this.rooms.item(code, code).read<{ room: Room }>()).resource?.room ?? null; }
   async feedback(f: Feedback) { await this.notes.items.create({ ...f, at: new Date().toISOString() }); }
+  async loadAccount(id: string) {
+    const r = (await this.accounts.item(id, id).read<Account>()).resource;
+    return r ? { id: r.id, name: r.name, since: r.since } : null;
+  }
+  async saveAccount(a: Account) { await this.accounts.items.upsert(a); }
+  dropAccount(id: string) { return drop(this.accounts, id); }
+  async loadSession(id: string) { return (await this.sessions.item(id, id).read<Session>()).resource ?? null; }
+  async saveSession(id: string, s: Session) { await this.sessions.items.upsert({ id, ...s, ttl: SESSION_TTL }); }
+  dropSession(id: string) { return drop(this.sessions, id); }
 }
 
 /** A short-lived token from the app's own Azure identity, so there is no database key to keep. */
@@ -84,6 +105,8 @@ export class LocalStore implements Store {
   private rooms = new Map<string, string>();
   private bySlot: Map<string, Row[]>;
   notes: Feedback[] = [];
+  private accounts = new Map<string, Account>();
+  private sessions = new Map<string, Session>();
 
   constructor(raw: Raw[]) {
     this.bySlot = new Map();
@@ -100,4 +123,10 @@ export class LocalStore implements Store {
   async saveRoom(room: Room) { this.rooms.set(room.code, JSON.stringify(room)); }
   async loadRoom(code: string) { const s = this.rooms.get(code); return s ? JSON.parse(s) as Room : null; }
   async feedback(f: Feedback) { this.notes.push(f); }
+  async loadAccount(id: string) { return this.accounts.get(id) ?? null; }
+  async saveAccount(a: Account) { this.accounts.set(a.id, a); }
+  async dropAccount(id: string) { this.accounts.delete(id); }
+  async loadSession(id: string) { return this.sessions.get(id) ?? null; }
+  async saveSession(id: string, s: Session) { this.sessions.set(id, s); }
+  async dropSession(id: string) { this.sessions.delete(id); }
 }

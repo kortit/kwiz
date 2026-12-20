@@ -14,18 +14,20 @@ export interface Player {
   id: string; name: string; key: string; connected: boolean; offAt: number; left: boolean;
   watching: boolean; late: boolean;
   score: number; correct: number; weight: number; wagers: number; contests: number;
+  /** Public tables only: whose account it is, and how many questions in a row went by without a sign of life. */
+  account?: string; missed?: number;
 }
 export type Verdict = 'ok' | 'wrong' | 'none' | 'pending';
 export interface Entry { text: string; locked: boolean; wager: boolean; verdict: Verdict; gain: number; rare: boolean; voted: boolean }
 export interface Ballot { text: string; pids: string[]; votes: Record<string, boolean>; result: boolean | null }
 export interface Room {
-  code: string; solo: boolean; hostId: string; phase: Phase; deadline: number; options: Options; players: Player[];
+  code: string; solo: boolean; public?: boolean; hostId: string; phase: Phase; deadline: number; options: Options; players: Player[];
   round: number; cursor: number; masterId: string; offered: string[]; theme: string; band: Band; used: string[];
   question: Question | null; entries: Record<string, Entry>; ballots: Ballot[]; ready: string[];
 }
 export type Event =
-  | { t: 'join'; id: string; name: string; key: string }
-  | { t: 'online' | 'offline' | 'leave' | 'start' | 'ready' | 'contest' | 'again'; id: string }
+  | { t: 'join'; id: string; name: string; key: string; account?: string }
+  | { t: 'online' | 'offline' | 'leave' | 'back' | 'start' | 'ready' | 'contest' | 'again'; id: string }
   | { t: 'configure'; id: string; options: Partial<Options> }
   | { t: 'theme'; id: string; theme: string }
   | { t: 'band'; id: string; band: Band }
@@ -37,7 +39,7 @@ export type Event =
 export type Effect = { t: 'pick'; theme: string; band: Band; exclude: string[] } | { t: 'alias'; questionId: string; text: string };
 export interface Ctx { now: number; random: () => number }
 
-export const MAX_PLAYERS = 12, MAX_WAGERS = 3, MAX_CONTESTS = 2, MAX_TEXT = 80;
+export const MAX_PLAYERS = 12, MIN_PUBLIC = 3, MAX_WAGERS = 3, MAX_CONTESTS = 2, MAX_TEXT = 80;
 export const BANDS: Band[] = ['facile', 'moyen', 'difficile'];
 export const bandOf = (d: number): Band => (d < 55 ? 'facile' : d < 85 ? 'moyen' : 'difficile');
 export const pointsFor = (d: number) => 1 + Math.floor(d / 25);
@@ -46,10 +48,13 @@ export const GRACE = 600;
 export const HOST_AWAY = 30_000;
 /** A reload or a lost signal shorter than this does not count as being away. */
 export const BLIP = 8_000;
+/** A public table doesn't keep a seat longer than this before the game starts. */
+export const SEAT_HELD = 60_000;
+const COUNTDOWN = 30_000, COUNTDOWN_FULL = 5_000, MAX_MISSED = 2;
 const TIME = { theme: 15_000, band: 12_000, away: 3_000, vote: 15_000, reveal: 14_000 };
 
-export const newRoom = (code: string, solo = false): Room => ({
-  code, solo, hostId: '', phase: 'lobby', deadline: 0,
+export const newRoom = (code: string, solo = false, open = false): Room => ({
+  code, solo, public: open, hostId: '', phase: 'lobby', deadline: 0,
   options: { rounds: 10, seconds: 30, mode: 'vote', wagers: true, themes: Object.keys(THEMES) },
   players: [], round: 0, cursor: -1, masterId: '', offered: [], theme: '', band: 'moyen', used: [],
   question: null, entries: {}, ballots: [], ready: [],
@@ -58,6 +63,8 @@ export const newRoom = (code: string, solo = false): Room => ({
 const find = (r: Room, id: string) => r.players.find(p => p.id === id && !p.left);
 /** Players taking part in the current round. */
 const playing = (r: Room) => r.players.filter(p => !p.left && !p.watching);
+/** Strangers shouldn't wait for someone who went away without closing the page. */
+const idle = (r: Room, p: Player) => !!r.public && (p.missed ?? 0) >= MAX_MISSED;
 const present = (p: Player, c: Ctx) => p.connected || (!p.left && c.now - p.offAt < BLIP);
 
 function shuffled<T>(a: T[], c: Ctx): T[] {
@@ -82,16 +89,17 @@ function passHost(r: Room) {
 }
 
 function nextRound(r: Room, c: Ctx) {
-  for (const p of r.players) if (!p.left) p.watching = false;
+  for (const p of r.players) if (!p.left) p.watching = idle(r, p);
   r.entries = {}; r.ballots = []; r.ready = []; r.question = null;
-  if (r.round >= r.options.rounds) { r.phase = 'final'; r.deadline = 0; return; }
+  const alone = r.public && playing(r).filter(p => p.connected || c.now - p.offAt < SEAT_HELD).length < 2;
+  if (r.round >= r.options.rounds || alone) { r.phase = 'final'; r.deadline = 0; return; }
   r.round++;
   for (const p of playing(r)) r.entries[p.id] = { text: '', locked: false, wager: false, verdict: 'none', gain: 0, rare: false, voted: false };
   // The round master rotates among the players who are really here.
   const n = r.players.length;
   for (let k = 1; k <= n; k++) {
     const i = (r.cursor + k) % n, p = r.players[i];
-    if (!p.left && p.connected) { r.cursor = i; r.masterId = p.id; break; }
+    if (!p.left && !p.watching && p.connected) { r.cursor = i; r.masterId = p.id; break; }
   }
   const fresh = r.options.themes.filter(t => !r.offered.includes(t)), stale = r.options.themes.filter(t => r.offered.includes(t));
   r.offered = [...shuffled(fresh, c), ...shuffled(stale, c)].slice(0, 3);
@@ -141,6 +149,7 @@ function endQuestion(r: Room, c: Ctx): Effect[] {
   for (const p of playing(r)) {
     const e = r.entries[p.id];
     if (!e) continue;
+    p.missed = e.locked || e.text.trim() ? 0 : (p.missed ?? 0) + 1;
     e.locked = true;
     if (!e.text.trim()) { e.verdict = 'none'; continue; }
     if (e.wager) p.wagers++;
@@ -203,6 +212,12 @@ function timeout(r: Room, c: Ctx): Effect[] {
     case 'question': return endQuestion(r, c);
     case 'vote': return closeVote(r, c, true);
     case 'reveal': return endReveal(r, c);
+    case 'lobby':
+      r.deadline = 0;
+      if (!r.public) return [];
+      r.players = r.players.filter(p => present(p, c));
+      if (r.players.length >= MIN_PUBLIC) nextRound(r, c);
+      return [];
     default: r.deadline = 0; return [];
   }
 }
@@ -219,7 +234,21 @@ export function cleanOptions(o: Partial<Options>, old: Options): Options {
   };
 }
 
+/** A public table has no host: it starts by itself, once enough players are there. */
+function countdown(r: Room, c: Ctx) {
+  r.players = r.players.filter(p => p.connected || c.now - p.offAt < SEAT_HELD);
+  const n = r.players.filter(p => present(p, c)).length;
+  if (n < MIN_PUBLIC) r.deadline = 0;
+  else r.deadline = Math.min(r.deadline || Infinity, c.now + (n >= MAX_PLAYERS ? COUNTDOWN_FULL : COUNTDOWN));
+}
+
 export function apply(r: Room, e: Event, c: Ctx): Effect[] {
+  const effects = step(r, e, c);
+  if (r.public && r.phase === 'lobby') countdown(r, c);
+  return effects;
+}
+
+function step(r: Room, e: Event, c: Ctx): Effect[] {
   if (e.t === 'tick') {
     const host = r.players.find(p => p.id === r.hostId);
     if (!host || host.left || (!host.connected && c.now - host.offAt > HOST_AWAY)) passHost(r);
@@ -241,13 +270,15 @@ export function apply(r: Room, e: Event, c: Ctx): Effect[] {
     r.players.push({
       id: e.id, name: cleanName(r, e.name), key: e.key, connected: true, offAt: 0, left: false,
       watching: started, late: started && r.phase !== 'final', score: 0, correct: 0, weight: 0, wagers: 0, contests: 0,
+      account: e.account, missed: 0,
     });
     r.hostId ||= e.id;
     return [];
   }
   const p = find(r, e.id);
   if (!p) return [];
-  const entry = r.entries[p.id], host = r.hostId === p.id;
+  const entry = r.entries[p.id], host = r.hostId === p.id && !r.public;
+  if (e.t !== 'online' && e.t !== 'offline' && e.t !== 'leave') p.missed = 0;
   switch (e.t) {
     case 'online':
       // A room nobody was watching stands still: give the first person back a moment.
@@ -259,10 +290,11 @@ export function apply(r: Room, e: Event, c: Ctx): Effect[] {
       return advance(r, c);
     case 'leave':
       p.left = true; p.connected = false;
-      if (host) passHost(r);
+      if (r.hostId === p.id) passHost(r);
       if (r.phase === 'lobby') r.players = r.players.filter(x => x !== p);
       if (r.masterId === p.id && (r.phase === 'theme' || r.phase === 'band')) r.deadline = Math.min(r.deadline, c.now + TIME.away);
       return advance(r, c);
+    case 'back': return [];  // signs of life are noted above; the next round counts this player in
     case 'configure':
       if (host && r.phase === 'lobby') r.options = cleanOptions(e.options, r.options);
       return [];
@@ -322,11 +354,11 @@ export function view(r: Room, id: string, now: number) {
   const open = r.phase === 'vote' || r.phase === 'reveal', done = r.phase === 'reveal';
   const q = r.question, me = find(r, id), mine = r.entries[id];
   return {
-    now, code: r.code, solo: r.solo, phase: r.phase, deadline: r.deadline, options: r.options, hostId: r.hostId, masterId: r.masterId, round: r.round,
+    now, code: r.code, solo: r.solo, public: !!r.public, phase: r.phase, deadline: r.deadline, options: r.options, hostId: r.hostId, masterId: r.masterId, round: r.round,
     offered: r.phase === 'theme' ? r.offered : [], theme: r.theme, band: r.band, ready: r.ready,
     question: q && { id: q.id, text: q.text, points: pointsFor(q.difficulty), answer: open ? q.answers[0] : null },
     you: me ? {
-      id, text: mine?.text ?? '', locked: !!mine?.locked, wager: !!mine?.wager, watching: me.watching,
+      id, idle: idle(r, me), text: mine?.text ?? '', locked: !!mine?.locked, wager: !!mine?.wager, watching: me.watching,
       wagersLeft: r.options.wagers ? MAX_WAGERS - me.wagers : 0, canContest: canContest(r, me), contested: r.phase === 'reveal' && r.ballots.some(b => b.result === null && b.pids.includes(id)),
     } : null,
     players: (r.phase === 'final' ? ranking(r) : r.players.filter(p => !p.left)).map(p => {

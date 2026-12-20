@@ -1,7 +1,8 @@
 # Kwiz — Architecture (v0.2)
 
-> Status: **first version online** since 2026-12-19: private rooms with guests, and solo practice. Rules come from
-> [game-design.md](game-design.md). Sign-in (§6) and the public queue are still to be built.
+> Status: **first version online** since 2026-12-19: private rooms with guests, and solo practice. Google sign-in and the
+> public queue are built, and go online once Kwiz is registered with Google (`infra/google-client-id`). Rules come from
+> [game-design.md](game-design.md).
 
 ## 1. What drives the design
 
@@ -81,8 +82,8 @@ One Cosmos database with 1,000 RU/s shared by all containers.
 | Container | Key | Content | Expires |
 |---|---|---|---|
 | `questions` | `/id` | text, answers, difficulty, band, tags, super-themes, random number, hidden flag | never |
-| `players` | `/id` | display name, avatar, XP, mastery per theme, last 20 games, last 500 question ids seen | on deletion |
-| `sessions` | `/id` | hashed session token, player or guest | 30 days, guests 24 h |
+| `players` | `/id` | display name. Later: avatar, XP, mastery per theme, last 20 games, last 500 question ids seen | on deletion |
+| `sessions` | `/id` | hashed session token, player | 30 days |
 | `rooms` | `/id` | saved state of live rooms | 2 h |
 | `feedback` | `/questionId` | reports and alias candidates accepted by vote | after moderation |
 
@@ -94,18 +95,23 @@ One Cosmos database with 1,000 RU/s shared by all containers.
 
 ## 6. Sign-in
 
-- The server runs the standard OIDC flow (code + PKCE) with Google first, then Microsoft. Discord uses OAuth2 without
-  full OIDC, so it needs a small adapter.
+- **Google only, for now.** The page sends the player to Google, which returns a signed ID token to the page. The server checks
+  its signature, issuer, audience and expiry. This flow (OIDC `id_token`) needs **no client secret**, so there is none to store.
+- The browser makes a random secret and gives Google only its hash, as the nonce. The server wants both, so a stolen
+  token alone is useless.
+- We ask for the `openid` scope only: Google tells us neither the name nor the email.
+- Microsoft can follow the same way. Discord has no ID token in the browser, so it needs its own adapter and a secret.
+- In development, `npm run dev` starts a stand-in for Google. The server ignores it when it uses Cosmos.
 - It then gives the browser its own random session token. We never use the provider's token as a session.
-- The token is sent in a header or in the first WebSocket message, never in a URL. It isn't a cookie, because the page and
+- The token is sent in the request body or in the first WebSocket message, never in a URL. It isn't a cookie, because the page and
   server sit on different domains, where browsers block cookies. The cost is that injected script could read it, so the
   page gets a strict content policy and always shows player text as plain text.
-- **Guests** get the same kind of token tied to one private room. The server refuses it in the public queue.
-- We store the provider's id and a chosen display name, **not the email**. Players can delete their account.
+- **Guests** only get a seat token, tied to one private room. The public queue wants a session.
+- We store a hash of the provider's id and a chosen display name, **not the email**. Players can delete their account.
 
 ## 7. Security and abuse
 
-- The server reaches Cosmos through a user-assigned managed identity (the only kind Express supports), with no database key anywhere. Sign-in secrets live in Container Apps secrets.
+- The server reaches Cosmos through a user-assigned managed identity (the only kind Express supports), with no database key anywhere. Sign-in needs no secret either.
 - Checked origins, limits on message size and rate, and limits on rooms and join attempts per address.
 - Room codes: 6 characters without vowels or look-alikes, hundreds of millions of combinations.
 - `max 1` copy also caps the bill if someone floods the server.
@@ -146,10 +152,11 @@ keeps its `azurestaticapps.net` address.
 
 | Done | Next |
 |---|---|
-| Rules, with tests | Sign-in (needs an app registered with Google), then the public queue |
+| Rules, with tests | Register Kwiz with Google |
 | Private rooms, solo practice, reconnection | Profiles, history, questions already seen |
 | Questions in Cosmos, deployment script | Screen to moderate reports and alias candidates |
 | Robot players for testing | Load test |
+| Google sign-in, public queue | Fair-play reputation, reporting players, Microsoft and Discord |
 
 ```
 apps/web         bistro UI

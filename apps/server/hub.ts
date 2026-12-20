@@ -1,7 +1,7 @@
 /** Live rooms: who is connected, when the next timer fires, and what gets saved. */
 import { createHash, randomBytes, randomInt } from 'node:crypto';
 import type { WebSocket } from 'ws';
-import { apply, BLIP, GRACE, HOST_AWAY, MAX_PLAYERS, newRoom, view, type Event, type Room } from '../../packages/rules/game.ts';
+import { apply, BLIP, GRACE, HOST_AWAY, MAX_PLAYERS, newRoom, SEAT_HELD, view, type Event, type Room } from '../../packages/rules/game.ts';
 import type { Store } from './store.ts';
 
 const LETTERS = 'BCDFGHJKLMNPQRSTVWXZ23456789';  // no vowels, so codes never spell words
@@ -9,7 +9,7 @@ const MAX_ROOMS = 400, FORGET = 10 * 60_000;
 export const hash = (s: string) => createHash('sha256').update(s).digest('hex');
 const send = (ws: WebSocket, m: object) => { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(m)); };
 
-interface Live { room: Room; sockets: Map<string, WebSocket>; timer?: NodeJS.Timeout; saved: string; saving: Promise<void>; reported: Set<string> }
+interface Live { room: Room; sockets: Map<string, WebSocket>; timer?: NodeJS.Timeout; saved: string; saving: Promise<void>; reported: Set<string>; next?: Live }
 export interface Seat { live: Live; id: string }
 
 export class Hub {
@@ -42,38 +42,77 @@ export class Hub {
     return p;
   }
 
-  create(ws: WebSocket, name: string, solo: boolean): Seat | string {
-    if (this.rooms.size >= MAX_ROOMS) return 'full';
+  private code() {
     let code = '';
     do code = Array.from({ length: 6 }, () => LETTERS[randomInt(LETTERS.length)]).join(''); while (this.rooms.has(code));
-    const seat = this.sit(ws, this.open(newRoom(code, solo)), name);
+    return code;
+  }
+
+  create(ws: WebSocket, name: string, solo: boolean): Seat | string {
+    if (this.rooms.size >= MAX_ROOMS) return 'full';
+    const seat = this.sit(ws, this.open(newRoom(this.code(), solo)), name);
     if (solo) this.do(seat.live, { t: 'start', id: seat.id });
     return seat;
   }
 
   async join(ws: WebSocket, code: string, name: string): Promise<Seat | string> {
     const live = await this.find(code);
-    if (!live || live.room.solo) return 'unknown';
+    if (!live || live.room.solo || live.room.public) return 'unknown';
     if (live.room.players.filter(p => !p.left).length >= MAX_PLAYERS) return 'full';
     return this.sit(ws, live, name);
   }
 
-  private sit(ws: WebSocket, live: Live, name: string): Seat {
+  /** The public queue: the oldest table still filling up, or a new one. An account holds one seat at a time. */
+  queue(ws: WebSocket, account: string, name: string, prefer?: Live): Seat | string {
+    const all = [...this.rooms.values()].filter(l => l.room.public);
+    for (const live of all) {
+      const p = live.room.phase !== 'final' && live.room.players.find(x => x.account === account && !x.left);
+      if (!p) continue;
+      const token = randomBytes(24).toString('base64url');
+      p.key = hash(token);
+      send(ws, { t: 'seat', code: live.room.code, token });
+      return this.back(ws, live, p.id);
+    }
+    const open = (l?: Live) => !!l && l.room.phase === 'lobby' && l.room.players.length < MAX_PLAYERS
+      && l.room.players.some(p => p.connected || Date.now() - p.offAt < BLIP);  // someone reloading the page still counts
+    let live = open(prefer) ? prefer : all.find(open);
+    if (!live) {
+      if (this.rooms.size >= MAX_ROOMS) return 'full';
+      live = this.open(newRoom(this.code(), false, true));
+    }
+    return this.sit(ws, live, name, account);
+  }
+
+  /** After a public game, whoever wants to go on meets at the same next table. */
+  again(ws: WebSocket, seat: Seat): Seat | string | null {
+    const { live, id } = seat, p = live.room.players.find(x => x.id === id);
+    if (live.room.phase !== 'final' || !p?.account) return null;
+    this.leave(seat);
+    const next = this.queue(ws, p.account, p.name, live.next);
+    if (typeof next !== 'string') live.next = next.live;
+    return next;
+  }
+
+  private sit(ws: WebSocket, live: Live, name: string, account?: string): Seat {
     const token = randomBytes(24).toString('base64url'), id = randomBytes(6).toString('base64url');
     live.sockets.set(id, ws);
     send(ws, { t: 'seat', code: live.room.code, token });
-    this.do(live, { t: 'join', id, name, key: hash(token) });
+    this.do(live, { t: 'join', id, name, key: hash(token), account });
     return { live, id };
   }
 
   async resume(ws: WebSocket, code: string, token: string): Promise<Seat | string> {
     const live = await this.find(code), key = hash(token), p = live?.room.players.find(x => x.key === key && !x.left);
     if (!live || !p) return 'gone';
-    const old = live.sockets.get(p.id);
-    live.sockets.set(p.id, ws);
+    return this.back(ws, live, p.id);
+  }
+
+  private back(ws: WebSocket, live: Live, id: string): Seat {
+    const old = live.sockets.get(id);
+    live.sockets.set(id, ws);
     if (old && old !== ws) old.close(4001, 'opened elsewhere');
-    this.do(live, { t: 'online', id: p.id });
-    return { live, id: p.id };
+    this.do(live, { t: 'online', id });
+    return { live, id };
   }
 
   offline(ws: WebSocket, seat: Seat) {
@@ -124,6 +163,7 @@ export class Hub {
     if (r.deadline) at.push(r.deadline + (r.phase === 'question' ? GRACE : 0));
     if (host && !host.connected && host.offAt + HOST_AWAY + 50 > now) at.push(host.offAt + HOST_AWAY + 50);
     for (const p of r.players) if (!p.connected && !p.left && p.offAt + BLIP + 50 > now) at.push(p.offAt + BLIP + 50);
+    if (r.public && r.phase === 'lobby') for (const p of r.players) if (!p.connected) at.push(p.offAt + SEAT_HELD + 50);
     if (at.length) live.timer = setTimeout(() => this.do(live, { t: 'tick' }), Math.max(20, Math.min(...at) - now + 5));
   }
 

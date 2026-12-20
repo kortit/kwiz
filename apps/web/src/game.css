@@ -6,6 +6,7 @@ input,select{accent-color:#8a1f38}
 .ready #load{opacity:0}
 .game #menu,.game #dock{opacity:0;visibility:hidden}
 
+#board button:has(+#join){border-bottom-color:transparent}
 #join{display:flex;gap:8px;margin:0}
 #join input{flex:1;height:48px;padding:0 14px;border:2px solid #c9d0cc;border-radius:6px;background:rgba(16,24,22,.85);color:#fff;font:700 16px Cabin,sans-serif}
 #join input::placeholder{color:#d5dad7}
@@ -50,6 +51,8 @@ input,select{accent-color:#8a1f38}
 .link{padding:0 8px;background:none;color:#6d4a3f;font-weight:500;text-decoration:underline;text-underline-offset:3px}
 .link:disabled{text-decoration:none;cursor:default}
 .wide{width:100%}
+.google{display:inline-flex;align-items:center;gap:12px;height:48px;padding:0 18px;border:1px solid #747775;border-radius:6px;background:#fff;color:#1f1f1f;font-weight:700}
+.legal{margin-top:14px!important;font-size:15px}
 .row{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
 .row .waiting{margin:0!important}
 .hint,.waiting{color:#6d4a3f}
@@ -120,4 +123,46 @@ em{font-style:normal;font-weight:700;font-variant-numeric:tabular-nums}
   .spare{display:none}
 }
 @media(max-height:560px){#card{bottom:8px;max-height:74dvh;padding:12px 16px}}
+/* Desktop: the game fills the left of the window, top to bottom, and the customers keep the right. */
+@media(min-width:1000px) and (min-height:561px) and (min-aspect-ratio:5/4){
+  #card{left:0;top:0;bottom:0;width:54vw;max-height:none;display:flex;flex-direction:column;padding:84px clamp(32px,4vw,96px) 36px;border-radius:0;box-shadow:0 0 50px rgba(0,0,0,.6);font-size:clamp(17px,min(1.35vw,2.3vh),30px);transform:translateX(-106%);transition:transform .9s ease-in,visibility 0s .9s}
+  .game #card{transform:none;transition:transform .55s cubic-bezier(.2,.8,.2,1),visibility 0s}
+  #card>*{flex:none}
+  /* Clock on top, everything else centred in the height that is left. */
+  #card>:first-child:not(header),#card>header+:not(.time),#card>.time+*{margin-top:auto}
+  #card>:last-child{margin-bottom:auto}
+  #card h2{margin-bottom:.8em;font-size:2.5em;line-height:1.15}
+  #card header{font-size:1.15em}
+  .time{height:10px;border-radius:5px}
+  #card p{margin-bottom:.8em}
+  .go,.quiet,.link,.google{height:2.9em;font-size:1em}
+  .go,.quiet,.google{padding:0 1.4em}
+  .legal,.legal .link{font-size:.85em}
+  .reply .go{height:4em;font-size:1em}
+  #rep{height:2em;font-size:2em}
+  .wager{margin-top:1em}
+  .wager input,.check input{width:1.4em;height:1.4em}
+  .picks{gap:16px}
+  .picks button{min-height:5.2em;font-size:1.7em}
+  .picks small{font-size:.55em}
+  .mine{font-size:1.7em;min-height:2em}
+  .mine small{font-size:.6em}
+  .question{font-size:1.15em}
+  .truth.big{font-size:3.4em;margin-bottom:.25em!important}
+  .result{font-size:1.15em}
+  .ballot{padding:.8em 0}
+  .ballot q{font-size:1.7em}
+  .answers li,.ranks li{padding:.5em 0}
+  .answers li{font-size:1.1em}
+  .ranks li{grid-template-columns:2.4em 1fr auto 3em;font-size:1.2em}
+  .ranks em{font-size:1.3em}
+  .door{width:min(100%,26em)}
+  .door input{height:3em}
+  .invite strong{font-size:3.4em}
+  .options select{height:2.6em}
+  /* Long lists scroll; the way forward stays in view. */
+  #card>.row:last-child,#card>.go:last-child{position:sticky;bottom:-36px;z-index:1}
+  #card>.row:last-child{padding:12px 0;background:#fffaf0}
+  .word b{font-size:max(12px,16cqh)}
+}
 @media(prefers-reduced-motion:reduce){*,*::before{animation:none!important;transition:none!important}}

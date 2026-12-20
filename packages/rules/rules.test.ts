@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { apply, newRoom, pointsFor, ranking, view, type Event, type Question, type Room } from './game.ts';
+import { apply, MAX_PLAYERS, newRoom, pointsFor, ranking, view, type Event, type Question, type Room } from './game.ts';
 import { match, normalize } from './match.ts';
 import { THEMES, themesOf } from './themes.ts';
 
@@ -22,7 +22,7 @@ test('themes and points', () => {
 class Table {
   now = 1_000_000; seed = 1; n = 0; room: Room; effects: string[] = [];
   q: Question = { id: 'q', text: 'Capitale ?', answers: ['Paris'], difficulty: 60 };
-  constructor(names: string[], solo = false) { this.room = newRoom('ABCDEF', solo); for (const id of names) this.do({ t: 'join', id, name: id, key: 'k' }); }
+  constructor(names: string[], solo = false, open = false) { this.room = newRoom('ABCDEF', solo, open); for (const id of names) this.do({ t: 'join', id, name: id, key: 'k' }); }
   random = () => (this.seed = (this.seed * 16807) % 2147483647) / 2147483647;
   do(e: Event): this {
     for (const f of apply(this.room, e, this)) {
@@ -183,4 +183,56 @@ test('bad settings are refused', () => {
   const t = new Table(['a', 'b']).do({ t: 'configure', id: 'a', options: { rounds: 999, seconds: NaN, themes: ['sport', '__proto__'], mode: 'x' as never } });
   expect(t.room.options).toMatchObject({ rounds: 20, seconds: 30, mode: 'vote' });
   expect(t.room.options.themes.length).toBe(Object.keys(THEMES).length);
+});
+
+describe('public tables', () => {
+  const open = (...names: string[]) => new Table(names, false, true);
+  test('start by themselves, 30 s after the third player', () => {
+    const t = open('a', 'b');
+    expect(t.room.deadline).toBe(0);
+    t.do({ t: 'start', id: 'a' });
+    expect(t.room.phase).toBe('lobby');
+    t.do({ t: 'join', id: 'c', name: 'c', key: 'k' });
+    expect(t.room.deadline).toBe(t.now + 30_000);
+    t.now += 10_000;
+    t.do({ t: 'join', id: 'd', name: 'd', key: 'k' });
+    expect(t.room.deadline).toBe(t.now + 20_000);
+    expect(t.late().room.phase).toBe('theme');
+  });
+  test('start sooner when full, and wait again if players leave', () => {
+    const t = open(...Array.from({ length: MAX_PLAYERS }, (_, i) => 'p' + i));
+    expect(t.room.deadline).toBe(t.now + 5000);
+    for (let i = 2; i < MAX_PLAYERS; i++) t.do({ t: 'leave', id: 'p' + i });
+    expect(t.room.deadline).toBe(0);
+  });
+  test('nobody changes the settings', () => {
+    const t = open('a', 'b', 'c').do({ t: 'configure', id: 'a', options: { rounds: 3 } });
+    expect(t.room.options.rounds).toBe(10);
+  });
+  test('a lost player leaves the waiting table after a minute', () => {
+    const t = open('a', 'b').do({ t: 'offline', id: 'b' });
+    t.now += 61_000;
+    expect(t.do({ t: 'tick' }).room.players.map(p => p.id)).toEqual(['a']);
+  });
+  test('someone silent for two questions is skipped until they come back', () => {
+    const t = open('a', 'b', 'c').late();
+    const round = () => { t.ask(); for (const id of ['a', 'b']) t.do({ t: 'lock', id, text: 'Paris', wager: false }); t.late().late(); };
+    // c may be round master: choosing counts as a sign of life, so let the clock choose.
+    const quiet = () => { if (t.room.masterId === 'c') { t.late().late(); for (const id of ['a', 'b']) t.do({ t: 'lock', id, text: 'Paris', wager: false }); t.late().late(); } else round(); };
+    quiet(); quiet();
+    expect(view(t.room, 'c', t.now).you).toMatchObject({ idle: true, watching: true });
+    t.ask().do({ t: 'lock', id: 'a', text: 'Paris', wager: false }).do({ t: 'lock', id: 'b', text: 'Paris', wager: false });
+    expect(t.room.phase).toBe('reveal');
+    t.do({ t: 'back', id: 'c' }).late();
+    expect(view(t.room, 'c', t.now).you).toMatchObject({ idle: false, watching: false });
+  });
+  test('end when only one player is left', () => {
+    const t = open('a', 'b', 'c').late().ask().do({ t: 'leave', id: 'b' }).do({ t: 'leave', id: 'c' });
+    t.do({ t: 'lock', id: 'a', text: 'Paris', wager: false }).do({ t: 'ready', id: 'a' });
+    expect(t.room.phase).toBe('final');
+  });
+  test('accounts stay out of what players receive', () => {
+    const t = open('a', 'b').do({ t: 'join', id: 'c', name: 'c', key: 'k', account: 'secret-account' });
+    expect(JSON.stringify(view(t.room, 'a', t.now))).not.toContain('secret-account');
+  });
 });

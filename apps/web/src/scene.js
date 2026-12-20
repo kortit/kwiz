@@ -11,6 +11,8 @@ const L = {
 const DEPTH = {back: 10.4, people: 9.2, bar: 8.2, fore: 3.6}, REST = .22;
 const $ = id => document.getElementById(id), root = document.documentElement, stage = $('stage');
 const layers = [...document.querySelectorAll('.layer')], words = [...document.querySelectorAll('.word')], faces = [...document.querySelectorAll('.face')];
+/** Desktop: the card is a full-height panel on the left. Keep in step with game.css. */
+export const wide = matchMedia('(min-width: 1000px) and (min-height: 561px) and (min-aspect-ratio: 5/4)');
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 let kind, sw, sh, top0, vw, vh, game = false;
 
@@ -93,6 +95,13 @@ function aim() {
   const c = L[kind];
   if (!game) { goal.x = goal.pan = 0; goal.p = REST; return; }
   const k = sw * c.lens, d = DEPTH.people;
+  if (wide.matches) {
+    // Same view as the menu, slid sideways so the customers stand in the middle of what the panel leaves free.
+    const right = $('card').offsetWidth;
+    goal.p = REST; goal.pan = 0;
+    goal.x = 1.46 - (right / 2) * (d - goal.p) / k;
+    return;
+  }
   let p = c.people[1];
   if (kind === 'land') p = Math.min(p, d - 2 * c.half * k / vw);
   goal.p = Math.max(REST, p); goal.x = kind === 'land' ? c.people[0] * Math.min(1, goal.p / c.people[1]) : 0;
@@ -102,8 +111,9 @@ function aim() {
   // The customers sit in the space above the card, with their slates always clear of it.
   const free = vh - card, y = Math.min(Math.max(vh * .3, free * .56), free - 12 - .47 * k / (d - goal.p));
   goal.pan = (y - (top0 + sh * c.py - (1.6 - c.z) * k / (d - goal.p))) / sh;
-  // A tall card pushes the picture up: stop before its lower edge shows.
-  for (const l of ['back', 'bar']) goal.pan = Math.max(goal.pan, (vh + 12 - top0 - sh * c.py) / sh - (1 - c.py) * DEPTH[l] / (DEPTH[l] - goal.p));
+  // A tall card pushes the picture up: stop before its lower edge shows. On phones the card itself hides that edge.
+  const low = vw > 600 ? vh + 12 : free + 30;
+  for (const l of ['back', 'bar']) goal.pan = Math.max(goal.pan, (low - top0 - sh * c.py) / sh - (1 - c.py) * DEPTH[l] / (DEPTH[l] - goal.p));
 }
 function place() {
   const k = sw * L[kind].lens, sx = game ? .05 : .065;

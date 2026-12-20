@@ -1,11 +1,11 @@
 /** The connection to the game server: waking it, staying connected, and coming back after a drop. */
 import type { Options, View } from '../../../packages/rules/game.ts';
 
-const BASE: string = import.meta.env.VITE_SERVER ?? 'http://localhost:8080';
+export const BASE: string = import.meta.env.VITE_SERVER ?? 'http://localhost:8080';
 export type Link = 'idle' | 'opening' | 'open' | 'lost';
-export interface State { link: Link; view: View | null; error: string }
-type First = { t: 'create'; name: string; solo: boolean } | { t: 'join'; code: string; name: string } | { t: 'resume'; code: string; token: string };
-type Act = { t: 'start' | 'ready' | 'contest' | 'again' | 'report' } | { t: 'configure'; options: Partial<Options> } | { t: 'theme'; theme: string }
+export interface State { link: Link; view: View | null; error: string; signin?: boolean }
+type First = { t: 'create'; name: string; solo: boolean } | { t: 'join'; code: string; name: string } | { t: 'queue'; token: string; name: string } | { t: 'resume'; code: string; token: string };
+type Act = { t: 'start' | 'ready' | 'contest' | 'back' | 'again' | 'report' } | { t: 'configure'; options: Partial<Options> } | { t: 'theme'; theme: string }
   | { t: 'band'; band: string } | { t: 'draft'; text: string } | { t: 'lock'; text: string; wager: boolean } | { t: 'vote'; ballot: number; yes: boolean };
 
 const ERRORS: Record<string, string> = {
@@ -56,6 +56,7 @@ function open() {
       set({ link: 'open', view: m.view, error: '' });
     } else if (m.t === 'error') {
       const final = !(m.code === 'busy' && seat);
+      if (final && m.code === 'signin') { end(); set({ signin: true }); return; }
       if (final) end(ERRORS[m.code] ?? ERRORS.busy);
     }
   };
@@ -85,7 +86,7 @@ function end(error = '') {
 
 export function enter(f: First) {
   first = f; seat = null; tries = 0;
-  set({ link: 'opening', error: '', view: null });
+  set({ link: 'opening', error: '', view: null, signin: false });
   void wake().then(() => { if (first === f) open(); });
 }
 export function comeBack() {
@@ -96,7 +97,7 @@ export function comeBack() {
 }
 export function act(a: Act) {
   if (ws?.readyState !== WebSocket.OPEN || !state.view) return;
-  const tied = a.t !== 'configure' && a.t !== 'start' && a.t !== 'again';
+  const tied = a.t !== 'configure' && a.t !== 'start' && a.t !== 'again' && a.t !== 'back';
   ws.send(JSON.stringify(tied ? { ...a, round: state.view.round } : a));
 }
 export function leave() {

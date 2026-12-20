@@ -2,6 +2,7 @@ import { CosmosClient } from '@azure/cosmos';
 import { createServer, type IncomingMessage } from 'node:http';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { MAX_TEXT, type Event } from '../../packages/rules/game.ts';
+import { Accounts } from './accounts.ts';
 import { Hub, type Seat } from './hub.ts';
 import { CosmosStore, LocalStore, managedIdentity } from './store.ts';
 
@@ -11,6 +12,8 @@ const store = env.COSMOS_ENDPOINT
   ? new CosmosStore(new CosmosClient({ endpoint: env.COSMOS_ENDPOINT, aadCredentials: managedIdentity() }))
   : await LocalStore.open(env.QUESTIONS ?? 'questions.json');
 const hub = new Hub(store);
+// The stand-in for Google is refused as soon as the real database is in use.
+const accounts = new Accounts(store, env.GOOGLE_CLIENT_ID ?? '', env.COSMOS_ENDPOINT ? '' : env.GOOGLE_STANDIN ?? '');
 
 /** Allows `n` uses per `ms`, for each key. */
 class Limit {
@@ -24,15 +27,48 @@ class Limit {
     return ++u.n <= this.n;
   }
 }
-const creates = new Limit(20, 10 * 60_000), joins = new Limit(60, 60_000), connects = new Limit(120, 60_000);
+const creates = new Limit(20, 10 * 60_000), joins = new Limit(60, 60_000), connects = new Limit(120, 60_000), signs = new Limit(30, 60_000);
 // Azure's front end appends the real address last. Anything before it could be made up.
 const address = (q: IncomingMessage) => String(q.headers['x-forwarded-for'] ?? '').split(',').at(-1)!.trim() || q.socket.remoteAddress || '';
 
-const http = createServer((q, r) => {
+const str = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : '');
+const tidyName = (s: string) => s.replace(/[\p{C}<>]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 16);
+
+async function body(q: IncomingMessage): Promise<Record<string, unknown>> {
+  let s = '';
+  for await (const part of q.setEncoding('utf8')) if ((s += part).length > 8192) throw new SyntaxError('too long');
+  const m = JSON.parse(s);
+  return m && typeof m === 'object' ? m : {};
+}
+/** Sign-in requests. The session travels in the body: a cookie would be blocked, and an address can leak. */
+async function account(q: IncomingMessage): Promise<[number, object]> {
+  if (!origins.includes(q.headers.origin ?? '')) return [403, {}];
+  if (!signs.ok(address(q))) return [429, {}];
+  try {
+    const m = await body(q), token = str(m.token, 64);
+    switch (q.url) {
+      case '/account/signin': { const s = await accounts.signIn(str(m.credential, 6000), str(m.secret, 128)); return s ? [200, s] : [401, {}]; }
+      case '/account/signout': await accounts.signOut(token); return [200, {}];
+      case '/account/delete': await accounts.remove(token); return [200, {}];
+    }
+    return [404, {}];
+  } catch (e) {
+    if (e instanceof SyntaxError) return [400, {}];
+    console.error('account', (e as Error).message);
+    return [503, {}];
+  }
+}
+
+const http = createServer(async (q, r) => {
   const origin = q.headers.origin;
   if (origin && origins.includes(origin)) r.setHeader('Access-Control-Allow-Origin', origin);
   r.setHeader('Vary', 'Origin');
   r.setHeader('Cache-Control', 'no-store');
+  if (q.method === 'POST' && q.url?.startsWith('/account/')) {
+    const [status, answer] = await account(q);
+    r.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(answer));
+    return;
+  }
   if (q.url !== '/health') { r.statusCode = 404; r.end(); return; }
   r.setHeader('Content-Type', 'application/json');
   r.end(JSON.stringify({ ok: true, up: Math.round(process.uptime()) }));
@@ -46,12 +82,17 @@ http.on('upgrade', (q, socket, head) => {
   wss.handleUpgrade(q, socket, head, ws => serve(ws, address(q)));
 });
 
-const str = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : '');
-
 function serve(ws: WebSocket, ip: string) {
   let seat: Seat | null = null, busy = false, heard = Date.now();
   const rate = new Limit(60, 5000);
   const error = (code: string) => ws.send(JSON.stringify({ t: 'error', code }));
+  const queue = async (token: string, name: string) => {
+    const a = await accounts.who(token);
+    if (!a) return 'signin';
+    name = tidyName(name) || a.name || 'Invité';
+    await accounts.rename(a, name);
+    return ws.readyState === ws.OPEN ? hub.queue(ws, a.id, name) : 'gone';
+  };
   const take = (s: Seat | string) => {
     if (typeof s === 'string') error(s);
     else if (ws.readyState !== ws.OPEN) hub.offline(ws, s);
@@ -75,14 +116,20 @@ function serve(ws: WebSocket, ip: string) {
         const code = str(m.code, 12).toUpperCase().replace(/[^A-Z0-9]/g, '');
         if (m.t === 'create') take(creates.ok(ip) ? hub.create(ws, str(m.name, 40), m.solo === true) : 'slow');
         else if (m.t === 'join') take(joins.ok(ip) ? await hub.join(ws, code, str(m.name, 40)) : 'slow');
+        else if (m.t === 'queue') take(joins.ok(ip) ? await queue(str(m.token, 64), str(m.name, 40)) : 'slow');
         else if (m.t === 'resume') take(joins.ok(ip) ? await hub.resume(ws, code, str(m.token, 64)) : 'slow');
       } catch (e) { console.error('seat', (e as Error).message); error('busy'); } finally { busy = false; }
       return;
     }
     const { live, id } = seat;
+    if (m.t === 'again' && live.room.public) {
+      const next = hub.again(ws, seat);
+      if (next) { seat = null; take(next); }
+      return;
+    }
     let e: Event | null = null;
     switch (m.t) {
-      case 'start': case 'ready': case 'contest': case 'again': e = { t: m.t, id }; break;
+      case 'start': case 'ready': case 'contest': case 'back': case 'again': e = { t: m.t, id }; break;
       case 'configure': e = { t: 'configure', id, options: m.options && typeof m.options === 'object' ? m.options : {} }; break;
       case 'theme': e = { t: 'theme', id, theme: str(m.theme, 20) }; break;
       case 'band': e = { t: 'band', id, band: str(m.band, 20) as never }; break;

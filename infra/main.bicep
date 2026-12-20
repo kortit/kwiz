@@ -5,6 +5,8 @@ param webLocation string = 'eastus2' // only hosts the static files' control; th
 param adminId string
 @description('Public image to run, built by .github/workflows/image.yml. Empty: everything but the server.')
 param image string = ''
+@description('Public identifier of Kwiz at Google. Empty: no sign-in, so no public play.')
+param googleClientId string = trim(loadTextContent('google-client-id'))
 param budgetStart string = '${utcNow('yyyy-MM')}-01'
 
 var id = uniqueString(resourceGroup().id)
@@ -55,6 +57,17 @@ resource cosmos 'Microsoft.DocumentDB/databaseAccounts@2024-11-15' = {
         }
       }
     }
+    resource byId 'containers' = [for name in ['players', 'sessions']: {
+      name: name
+      properties: {
+        resource: {
+          id: name
+          partitionKey: { paths: ['/id'], kind: 'Hash' }
+          defaultTtl: -1 // sessions carry their own end date, players have none
+          indexingPolicy: { includedPaths: [], excludedPaths: [{ path: '/*' }] }
+        }
+      }
+    }]
     resource feedback 'containers' = {
       name: 'feedback'
       properties: { resource: { id: 'feedback', partitionKey: { paths: ['/questionId'], kind: 'Hash' } } }
@@ -117,6 +130,7 @@ resource app 'Microsoft.App/containerApps@2026-03-02-preview' = if (!empty(image
         env: [
           { name: 'COSMOS_ENDPOINT', value: cosmos.properties.documentEndpoint }
           { name: 'AZURE_CLIENT_ID', value: identity.properties.clientId }
+          { name: 'GOOGLE_CLIENT_ID', value: googleClientId }
           { name: 'ALLOWED_ORIGINS', value: 'https://${site.properties.defaultHostname}' }
         ]
       }]

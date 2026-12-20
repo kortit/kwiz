@@ -1,0 +1,64 @@
+/** Sign-in with Google. The page goes to Google and comes back with a signed proof, which our server checks. */
+import { BASE } from './net.ts';
+
+const CLIENT_ID: string = import.meta.env.VITE_GOOGLE_CLIENT_ID ?? '';
+// Development uses a stand-in, see tools/dev.mjs.
+const GOOGLE: string = import.meta.env.VITE_GOOGLE_STANDIN || 'https://accounts.google.com/o/oauth2/v2/auth';
+/** Public play needs accounts: without them, the menu doesn't offer it. */
+export const ready = !!CLIENT_ID;
+
+const KEY = 'kwiz.account', TRIP = 'kwiz.signin';
+const random = () => b64(crypto.getRandomValues(new Uint8Array(32)));
+const b64 = (a: Uint8Array) => btoa(String.fromCharCode(...a)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
+
+let token = '';
+try { token = localStorage.getItem(KEY) ?? ''; } catch { /* private mode */ }
+export const session = () => token;
+export function forget() { token = ''; try { localStorage.removeItem(KEY); } catch { /* private mode */ } }
+
+const post = (what: string, body: object) => fetch(`${BASE}/account/${what}`, { method: 'POST', body: JSON.stringify(body) });
+
+export async function goToGoogle() {
+  const state = random(), secret = random();
+  const nonce = b64(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret))));
+  sessionStorage.setItem(TRIP, JSON.stringify({ state, secret }));
+  // "openid" alone: Google tells us neither the name nor the email.
+  location.assign(`${GOOGLE}?${new URLSearchParams({
+    client_id: CLIENT_ID, redirect_uri: location.origin, response_type: 'id_token', scope: 'openid', state, nonce, prompt: 'select_account',
+  })}`);
+}
+
+export type Back = { name: string } | { error: string };
+/** Called once when the page opens. Returns null unless we are coming back from Google. */
+export function backFromGoogle(): Promise<Back> | null {
+  const p = new URLSearchParams(location.hash.slice(1));
+  if (!p.has('state')) return null;
+  history.replaceState(null, '', location.pathname);
+  let trip: { state: string; secret: string } | null = null;
+  try { trip = JSON.parse(sessionStorage.getItem(TRIP) ?? 'null'); sessionStorage.removeItem(TRIP); } catch { /* private mode */ }
+  return finish(p, trip);
+}
+async function finish(p: URLSearchParams, trip: { state: string; secret: string } | null): Promise<Back> {
+  if (p.get('error') === 'access_denied') return { error: 'Connexion annulée.' };
+  const failed = { error: "La connexion avec Google n'a pas marché. Réessaie." }, credential = p.get('id_token');
+  if (!trip || trip.state !== p.get('state') || !credential) return failed;
+  for (let i = 0; i < 3; i++) {
+    const r = await post('signin', { credential, secret: trip.secret }).catch(() => null);
+    if (r?.ok) {
+      const m = await r.json() as { token: string; name: string };
+      token = m.token;
+      try { localStorage.setItem(KEY, token); } catch { /* private mode */ }
+      return { name: m.name };
+    }
+    if (r && r.status < 500) return failed;
+    await new Promise(f => setTimeout(f, 1000 * (i + 1)));  // the server may still be waking up
+  }
+  return { error: 'Le bistrot a un souci. Réessaie dans un instant.' };
+}
+
+export function signOut() { const t = token; forget(); void post('signout', { token: t }).catch(() => {}); }
+export async function remove() {
+  const ok = await post('delete', { token }).then(r => r.ok, () => false);
+  if (ok) forget();
+  return ok;
+}

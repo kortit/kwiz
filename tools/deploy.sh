@@ -26,9 +26,10 @@ az deployment group create -g $GROUP -n "$NAME" -f infra/main.bicep -o none \
 get() { az deployment group show -g $GROUP -n "$NAME" --query "properties.outputs.$1.value" -o tsv | tr -d '\r'; }
 SERVER=$(get server)
 SITE=$(get site)
+CLIENT_ID=$(tr -d '[:space:]' < infra/google-client-id)
 
 echo "== page"
-VITE_SERVER="$SERVER" npm run -s build:web
+VITE_SERVER="$SERVER" VITE_GOOGLE_CLIENT_ID="$CLIENT_ID" npm run -s build:web
 cat > dist/web/staticwebapp.config.json <<EOF
 {
   "globalHeaders": {
