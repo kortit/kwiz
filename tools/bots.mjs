@@ -41,11 +41,11 @@ export function bot(code, name, server, origin, { token = '', quick = false, log
     const wait = f => setTimeout(f, 200 + Math.random() * (quick ? 60 : v.phase === 'question' ? 6000 : 1500));
     if (v.phase === 'theme' && v.masterId === me) wait(() => act({ t: 'theme', theme: some(v.offered) }));
     if (v.phase === 'band' && v.masterId === me) wait(() => act({ t: 'band', band: some(['facile', 'moyen', 'difficile']) }));
-    if (v.phase === 'joker' && !v.you.watching && !v.you.chose) wait(() => act({ t: 'joker', on: Math.random() < .25 }));
     if (v.phase === 'question' && !v.you.watching) wait(() => {
       const right = known.get(v.question.text)?.[0] ?? '', luck = Math.random();
       const text = luck < .45 ? right : luck < .65 && right.length > 5 ? right.slice(0, 2) + right.slice(3)
         : luck < .9 ? some(['Napoléon', 'Paris', '42', 'Johnny Hallyday', 'la baguette']) : '';
+      if (v.you.jokersLeft && Math.random() < .25) act({ t: 'joker' });
       act({ t: 'lock', text });
     });
     if (v.phase === 'vote') wait(() => v.ballots.filter(b => b.canVote).forEach(b => act({ t: 'vote', ballot: b.i, yes: Math.random() < .7 })));

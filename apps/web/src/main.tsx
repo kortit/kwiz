@@ -6,7 +6,7 @@ import './game.css';
 import { render, type ComponentChildren } from 'preact';
 import { createPortal } from 'preact/compat';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { MAX_PLAYERS, MAX_TEXT, MIN_PUBLIC, type Mode, type View } from '../../../packages/rules/game.ts';
+import { JOKER_EACH, MAX_PLAYERS, MAX_TEXT, MIN_PUBLIC, type Mode, type View } from '../../../packages/rules/game.ts';
 import { THEMES } from '../../../packages/rules/themes.ts';
 import * as account from './account.ts';
 import { act, clearError, comeBack, enter, leave, returning as isReturning, serverNow, subscribe, wake, type State } from './net.ts';
@@ -42,14 +42,13 @@ function paint(v: View | null) {
       scene.feel(seat, v.solo && v.phase === 'reveal' && me?.answer ? (me.answer.verdict === 'ok' ? 'happy' : 'sad') : '');
       return;
     }
-    const a = p.answer, x2 = p.joker ? ' x2' : '';
+    const a = p.answer, joker = p.joker ? ' joked' : '';
     if (!p.connected) scene.write(seat, p.name, 'absent', 'wait');
     else if (p.watching) scene.write(seat, p.name, 'regarde', 'wait');
     else if (v.phase === 'theme' || v.phase === 'band') scene.write(seat, p.name, p.id === v.masterId ? 'choisit…' : '', 'wait');
-    else if (v.phase === 'joker') scene.write(seat, p.name, p.joker ? 'Joker !' : p.locked ? 'sans joker' : '…', p.joker ? 'played x2' : 'wait');
-    else if (v.phase === 'question') scene.write(seat, p.name, p.locked ? 'prêt !' : '…', 'wait' + x2);
-    else if (v.phase === 'vote') scene.write(seat, p.name, '?', 'wait' + x2);
-    else if (v.phase === 'reveal') scene.write(seat, p.name, a?.text || 'rien', (a?.verdict === 'ok' ? 'yes' : a?.verdict === 'none' ? 'wait' : 'no') + x2);
+    else if (v.phase === 'question') scene.write(seat, p.name, p.locked ? 'prêt !' : '…', 'wait' + joker);
+    else if (v.phase === 'vote') scene.write(seat, p.name, '?', 'wait' + joker);
+    else if (v.phase === 'reveal') scene.write(seat, p.name, a?.text || 'rien', (a?.verdict === 'ok' ? 'yes' : a?.verdict === 'none' ? 'wait' : 'no') + joker);
     else if (v.phase === 'final') scene.write(seat, p.name, p.late ? pts(p.score) : rank(v.players.indexOf(p)), 'yes place');
     else scene.write(seat, p.name, '');
     scene.feel(seat, v.phase === 'question' && !p.locked && p.connected && !p.watching ? 'write'
@@ -165,7 +164,7 @@ function Lobby({ v }: { v: View }) {
         <label>Temps par question{pick('seconds', [15, 20, 30, 45, 60], 's')}</label>
         <label>Réponses presque justes<select disabled={!host} value={o.mode} onChange={e => act({ t: 'configure', options: { mode: e.currentTarget.value as Mode } })}>
           <option value="vote">Les joueurs votent</option><option value="arbitre">L'hôte décide</option><option value="auto">Automatique</option></select></label>
-        <label class="check"><input type="checkbox" disabled={!host} checked={o.wagers} onChange={e => act({ t: 'configure', options: { wagers: e.currentTarget.checked } })} />Jokers ×2, trois chacun</label>
+        <label class="check"><input type="checkbox" disabled={!host} checked={o.jokers} onChange={e => act({ t: 'configure', options: { jokers: e.currentTarget.checked } })} />Jokers, trois chacun</label>
       </div>
       <fieldset disabled={!host}><legend>Thèmes, trois au minimum</legend>
         {Object.entries(THEMES).map(([id, t]) => <label class="chip"><input type="checkbox" checked={o.themes.includes(id)} onChange={e => { if (o.themes.length <= 3 && o.themes.includes(id)) e.currentTarget.checked = true; else toggle(id); }} /><span>{t.name}</span></label>)}</fieldset>
@@ -191,22 +190,23 @@ function Choice({ v }: { v: View }) {
 
 const About = ({ v }: { v: View }) => <>{THEMES[v.theme]?.name}, {BAND[v.band].toLowerCase()}, {pts(v.question!.points)}</>;
 
-/** Played before the question, knowing only the theme and the points. */
+/** Played while the question is open. The big card lands on the screen, then the ribbon stays. */
 function Joker({ v }: { v: View }) {
-  const you = v.you!, p = v.question!.points, card = useRef<HTMLDivElement>(null), before = useRef(you.wager);
-  useEffect(() => { if (you.wager && !before.current) fx.play('joker', card.current); before.current = you.wager; }, [you.wager]);
-  const played = v.players.filter(x => x.joker && x.id !== you.id), wait = v.players.some(x => x.connected && !x.watching && !x.locked);
-  return <>{wait ? <Head v={v} bar={10}><About v={v} /></Head> : <><header><span><About v={v} /></span></header><div class="time" /></>}
-    <div class={`joker ${you.wager ? 'on' : ''}`}>
-      <div class="jcard" ref={card}><i /><JokerIcon /><b>×2</b></div>
-      <div><h2>{you.watching ? 'Les jokers se jouent maintenant' : you.wager ? 'Joker joué !' : you.chose ? (you.wagersLeft ? 'Sans joker cette fois' : 'Tu n\'as plus de joker') : 'Tu joues un joker ?'}</h2>
-        {!you.watching && (you.wager || !you.chose) && <p class="stakes"><span class="up"><Tick />Juste {signed(p * 2)}</span><span class="down"><Cross />Faux ou rien {signed(-p)}</span></p>}</div>
-    </div>
-    {!you.chose && !you.watching && <div class="row"><button class="go gold" onClick={() => act({ t: 'joker', on: true })}><JokerIcon />Jouer un joker</button>
-      <button class="quiet" onClick={() => act({ t: 'joker', on: false })}>Sans joker</button>
-      <span class="hint">Encore {you.wagersLeft} joker{you.wagersLeft > 1 ? 's' : ''}</span></div>}
-    {played.length > 0 && <ul class="people jokers">{played.map(x => <li key={x.id}><JokerIcon />{x.name}</li>)}</ul>}
-    {(you.chose || you.watching) && <Waiting>{wait ? 'On attend les autres.' : 'La question arrive.'}</Waiting>}</>;
+  const you = v.you!, before = useRef(you.joker), card = useRef<HTMLDivElement>(null), [landing, setLanding] = useState(false);
+  useEffect(() => {
+    if (!you.joker || before.current) return;
+    before.current = true;
+    setLanding(true);
+    const t = setTimeout(() => setLanding(false), 1500);
+    return () => clearTimeout(t);
+  }, [you.joker]);
+  useEffect(() => { if (landing) fx.play('joker', card.current); }, [landing]);
+  const others = v.players.filter(p => p.joker && p.id !== you.id);
+  return <>{you.joker ? <p class="ribbon"><JokerIcon /><b>Joker joué</b><span>+{JOKER_EACH} par joueur qui rate, si tu as juste</span></p>
+    : you.jokersLeft > 0 && !you.watching && <button type="button" class="jbtn" onClick={() => act({ t: 'joker' })}><JokerIcon />
+      <span><b>Jouer un joker (encore {you.jokersLeft})</b><small>+{JOKER_EACH} par joueur qui rate, si tu as juste</small></span></button>}
+    {others.length > 0 && <p class="jokers" role="status"><JokerIcon />{others.length > 3 ? `${others.length} jokers en face` : `Joker de ${others.map(p => p.name).join(', ')}`}</p>}
+    {landing && createPortal(<div class="slam" aria-hidden="true"><div class="jcard" ref={card}><i /><JokerIcon /><b>Joker</b></div></div>, document.body)}</>;
 }
 
 function Ask({ v }: { v: View }) {
@@ -218,7 +218,7 @@ function Ask({ v }: { v: View }) {
     timer.current = window.setTimeout(() => act({ t: 'draft', text: s }), 250);
   };
   const lock = (e: SubmitEvent) => { e.preventDefault(); clearTimeout(timer.current); box.current?.blur(); act({ t: 'lock', text }); };
-  const wait = v.players.filter(p => p.connected && !p.watching && !p.locked).map(p => p.name), p = v.question!.points;
+  const wait = v.players.filter(p => p.connected && !p.watching && !p.locked).map(p => p.name);
   return <><Head v={v} bar={v.options.seconds}><About v={v} /></Head>
     <h2>{tidy(v.question!.text)}</h2>
     {you.watching ? <Waiting>Tu joues à partir de la prochaine manche.</Waiting> : you.locked
@@ -228,7 +228,7 @@ function Ask({ v }: { v: View }) {
           <input id="rep" ref={box} value={text} onInput={e => type(e.currentTarget.value)} placeholder="Écris ta réponse" maxLength={MAX_TEXT} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellcheck={false} enterkeyhint="send" />
           <button class="go">{text.trim() ? 'Valider' : 'Passer'}</button></div>
       </form>}
-    {you.wager && <p class="ribbon"><JokerIcon /><b>Joker ×2</b><span>Juste {signed(p * 2)}, sinon {signed(-p)}</span></p>}</>;
+    <Joker v={v} /></>;
 }
 
 function Vote({ v }: { v: View }) {
@@ -242,19 +242,20 @@ function Vote({ v }: { v: View }) {
 
 function Reveal({ v }: { v: View }) {
   const me = v.players.find(p => p.id === v.you?.id), a = me?.answer, ready = v.ready.includes(v.you?.id ?? ''), [reported, setReported] = useState(false), banner = useRef<HTMLDivElement>(null);
-  const how = a?.verdict === 'ok' ? 'good' : a?.verdict === 'wrong' || a?.wager ? 'bad' : 'none';
-  useEffect(() => { if (a && how !== 'none') fx.play(how, banner.current, a.wager || a.rare); }, []);
-  const title = how === 'good' ? (a!.wager ? 'Joker gagnant !' : a!.rare ? 'Trouvaille !' : 'Bien vu !') : a?.verdict === 'none' ? 'Pas de réponse' : 'Raté !';
-  const more = how === 'good' ? (a!.rare ? 'Personne d\'autre ne l\'avait.' : '') : a?.wager ? 'Le joker est perdu.' : '';
+  const how = a?.verdict === 'ok' ? 'good' : a?.verdict === 'wrong' ? 'bad' : 'none';
+  useEffect(() => { if (a && how !== 'none') fx.play(how, banner.current, a.bonus > 0 || a.rare); }, []);
+  const title = how === 'good' ? (a!.bonus ? 'Joker gagnant !' : a!.rare ? 'Trouvaille !' : 'Bien vu !') : a?.verdict === 'none' ? 'Pas de réponse' : 'Raté !';
+  const more = how !== 'good' ? (a?.joker ? 'Le joker est perdu.' : '')
+    : [a!.rare && 'Personne d\'autre ne l\'avait.', a!.bonus > 0 && `Bonus du joker : +${a!.bonus}.`, a!.joker && !a!.bonus && 'Personne n\'a raté : pas de bonus.'].filter(Boolean).join(' ');
   const others = v.players.filter(p => p.answer && p.id !== me?.id);
   return <><Head v={v}><About v={v} /></Head>
     {a && <div class={`verdict ${how}`} role="status" ref={banner}>{how === 'good' ? <Tick /> : how === 'bad' ? <Cross /> : <Nothing />}
-      <div><b>{title}</b>{more && <small>{more}</small>}</div>{(a.gain !== 0 || how !== 'none') && <em>{a.wager && <JokerIcon />}{signed(a.gain)}</em>}</div>}
+      <div><b>{title}</b>{more && <small>{more}</small>}</div>{(a.gain !== 0 || how !== 'none') && <em>{a.joker && <JokerIcon />}{signed(a.gain)}</em>}</div>}
     <p class="question">{tidy(v.question!.text)}</p>
     <p class="truth big">{v.question!.answer}</p>
     {a?.verdict === 'wrong' && <p class="yours">Tu avais écrit « <s>{a.text}</s> ».</p>}
     {others.length > 0 && <ul class="answers">{others.map(p => { const o = p.answer!, right = o.verdict === 'ok'; return <li class={right ? 'right' : ''}>{right ? <Tick /> : o.verdict === 'none' ? <Nothing /> : <Cross />}<b>{p.name}</b>
-      <span class={right ? '' : o.text ? 'miss' : 'hint'}>{o.text || 'rien'}</span><em class={o.gain > 0 ? 'up' : o.gain < 0 ? 'down' : ''}>{o.wager && <JokerIcon />}{signed(o.gain)}</em></li>; })}</ul>}
+      <span class={right ? '' : o.text ? 'miss' : 'hint'}>{o.text || 'rien'}</span><em class={o.gain > 0 ? 'up' : o.gain < 0 ? 'down' : ''}>{o.joker && <JokerIcon />}{signed(o.gain)}</em></li>; })}</ul>}
     <div class="row">
       {!v.you?.watching && <button class="go" disabled={ready} onClick={() => act({ t: 'ready' })}>{ready ? 'On attend les autres' : v.round === v.options.rounds ? 'Voir le classement' : 'Manche suivante'}</button>}
       {v.you?.canContest && <button class="quiet" onClick={() => act({ t: 'contest' })}>Contester</button>}
@@ -277,7 +278,6 @@ function Card({ v }: { v: View }) {
     case 'lobby': return v.public ? <Hall v={v} /> : <Lobby v={v} />;
     case 'theme': case 'band': return <Choice v={v} />;
     case 'loading': return <Waiting>La question arrive.</Waiting>;
-    case 'joker': return <Joker key={v.round} v={v} />;
     case 'question': return <Ask key={v.question!.id} v={v} />;
     case 'vote': return <Vote v={v} />;
     case 'reveal': return <Reveal key={v.question!.id} v={v} />;

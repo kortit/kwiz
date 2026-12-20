@@ -135,13 +135,12 @@ function serve(ws: WebSocket, ip: string) {
     }
     let e: Event | null = null;
     switch (m.t) {
-      case 'start': case 'ready': case 'contest': case 'back': case 'again': e = { t: m.t, id }; break;
+      case 'start': case 'ready': case 'contest': case 'back': case 'again': case 'joker': e = { t: m.t, id }; break;
       case 'configure': e = { t: 'configure', id, options: m.options && typeof m.options === 'object' ? m.options : {} }; break;
       case 'theme': e = { t: 'theme', id, theme: str(m.theme, 20) }; break;
       case 'band': e = { t: 'band', id, band: str(m.band, 20) as never }; break;
       case 'draft': e = { t: 'draft', id, text: str(m.text, MAX_TEXT) }; break;
       case 'lock': e = { t: 'lock', id, text: str(m.text, MAX_TEXT) }; break;
-      case 'joker': e = { t: 'joker', id, on: m.on === true }; break;
       case 'vote': e = { t: 'vote', id, ballot: Number(m.ballot), yes: m.yes === true }; break;
       case 'report': hub.report(seat); return;
       case 'leave': hub.leave(seat); seat = null; return;

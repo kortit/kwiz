@@ -35,14 +35,13 @@ Consequences:
 A **game** (*partie*) is a sequence of **rounds** (*manches*), typically 10. Each round has these phases:
 
 ```
- ┌─ 0. SETUP (optional) ── theme/difficulty pick, wagers ...... ~10 s
- ├─ 0b. JOKERS ── each player may double the stakes ........... 10 s at most
+ ┌─ 0. SETUP (optional) ── theme and difficulty pick ......... ~10 s
  ├─ 1. QUESTION ── everyone types, can edit until lock ........ 30 s (configurable 15–60)
  │     ends early when every player has locked in
  ├─ 2. VALIDATION ── auto-match, then peer votes on contested
  │     answers ................................................ ~10 s, only if needed
  ├─ 3. REVEAL ── answers of all players + correct answer,
- │     points and wagers resolved ............................. ~6 s
+ │     points and jokers resolved ............................. ~6 s
  └─ next round
 ```
 
@@ -53,7 +52,7 @@ No speed bonus: locking in early only speeds the game up for everyone.
 
 - Correct answer: **points scale with difficulty**, so that hard questions matter:
   `points = 1 + floor(difficulty / 25)` → 1 to 5 points. *(decided)*
-- Wrong answer or no answer: 0 points (wagers aside).
+- Wrong answer or no answer: 0 points.
 - **Rare-find bonus** (*Trouvaille*): +1 if you are the only player who got it right, with at least 3 players in the room.
   This rewards knowledge, not speed.
 - Ties are broken by the number of correct answers, then the total difficulty of the questions answered correctly.
@@ -108,16 +107,16 @@ These are modular and can each be turned on or off per room. The proposal is to 
 |---|---|---|
 | **Le choix du thème** (*theme draft*) | Each round, a rotating *maître de manche* picks one of 3 themes drawn at random. It's always on in public games. If the round master is AFK, a theme is picked at random after 8 s. | Gives agency and creates tactical play (pick a theme your rivals are weak in). |
 | **Le choix de la difficulté** (*difficulty pick*) | The same round master then picks **Facile / Moyen / Difficile**. The question is drawn from that band, and points follow the question's own difficulty (§4). **[OPEN]** Free choice, or must each band be used? | Lets players trade safety for points. The round master can push a hard question on a theme they master. |
-| **Le joker ×2** (*confidence wager*) | Played **before the question appears**, knowing only the theme, the difficulty and the points: if correct you earn double, if wrong or silent you lose the base points. Three per player per game, 10 s to decide, and everyone sees who played one. | Builds tension, rewards self-knowledge, not speed. |
+| **Le joker** | Played **while the question is open**, even after locking in an answer. If you are right, you earn **+2 for each opponent who fails**, up to +6. If you are wrong you only lose the joker. Three per player per game, and everyone sees who played one. | Rewards knowing what the others don't, and spotting it. |
 
 The setup phase (§3, step 0) is therefore: round master sees 3 theme cards → picks one → picks a difficulty → everyone
-sees "*Cinéma, difficile, 4 points*" and may play a joker → question.
+sees "*Cinéma, difficile, 4 points*" with the question.
 
 ### Later
 - **Le pari** (*crowd bet*): before the question appears (only its theme and difficulty are shown), bet on **how many
   players will get it right**: *Personne / Minorité / Majorité / Tous*. A correct guess gives +1.
 - **More jokers**, once per game: *Indice* (shows the first letter and the answer length, points halved), *Défi* (forces a harder
-  question on one target player), *Bouclier* (protects your wager).
+  question on one target player), *Bouclier* (the next joker isn't used up if you are wrong).
 - **Duel**: the two players with the closest scores get a head-to-head question in the final round.
 - **Daily challenge** (*Kwiz du jour*): 10 identical questions for everyone, played solo and async, with a daily leaderboard.
   It's cheap to run and good for retention.
@@ -172,7 +171,7 @@ Test page: `prototypes/bistrot/index.html`.
 | 2026-12-19 | Public play | A single matchmaking queue |
 | 2026-12-19 | Guests | Allowed in private rooms only |
 | 2026-12-19 | Visual direction | Bistro, pre-rendered 3D in layers |
-| 2026-12-20 | Jokers | The ×2 is played before the question, not with the answer |
+| 2026-12-20 | Jokers | Replaced the ×2 wager: played during the question, with bonus points when opponents fail |
 | 2026-12-20 | Home page | Sign-in button and nickname always visible |
 
 Chosen by Claude to get the first version online, easy to change:
@@ -181,11 +180,11 @@ Chosen by Claude to get the first version online, easy to change:
 |---|---|
 | Defaults | 10 rounds, 30 s, auto-matching then votes. The host can change them |
 | Difficulty pick | Free choice every time |
-| Joker step | Skipped when nobody has a joker left. The question starts as soon as everyone has chosen, after a 1.8 s beat if a joker was played. Passing does not save the joker. Scores can go below zero |
+| Joker | You must be right yourself to get the bonus. +2 per opponent, +6 at most. No answer counts as failing, but not for someone who left or lost their connection. A won contest takes the bonus back. No jokers in solo practice |
 | Nickname | Asked once, then kept on the device, and on the account for signed-in players |
 | More than 4 players | Three opponents at the bar, changing each round. Everyone is in the score strip and the answer list |
 | Solo practice | Added: ten questions alone, to try the game without friends |
-| Public queue | Built. Everyone gets the same settings: 10 rounds, 30 s, vote, wagers. A silent player is skipped after 2 missed questions, and the game ends if only one player is left |
+| Public queue | Built. Everyone gets the same settings: 10 rounds, 30 s, vote, jokers. A silent player is skipped after 2 missed questions, and the game ends if only one player is left |
 
 Still open:
 1. The licence of the original question base, before sharing the game widely.

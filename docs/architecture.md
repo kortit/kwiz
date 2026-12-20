@@ -56,7 +56,7 @@ can be tested without a server.
 
 | Browser → server | Server → browser |
 |---|---|
-| `create`, `join`, `resume`, `configure`, `start`, `theme`, `band`, `joker` (before the question), `draft`, `lock`, `vote`, `contest`, `ready`, `report`, `again`, `leave` | `seat` (the player's token), `view` (everything this player may see, sent again at each change), `error` |
+| `create`, `join`, `resume`, `configure`, `start`, `theme`, `band`, `draft`, `lock`, `joker`, `vote`, `contest`, `ready`, `report`, `again`, `leave` | `seat` (the player's token), `view` (everything this player may see, sent again at each change), `error` |
 
 - Each player receives only what they may see: no accepted answers, and no other player's text before the reveal.
 - Phases carry an end time set by the server. The browser only draws the countdown.

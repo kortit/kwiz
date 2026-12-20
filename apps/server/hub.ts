@@ -34,7 +34,7 @@ export class Hub {
         if (!room) return null;
         // The server restarted or the room was forgotten: nobody is connected yet.
         for (const x of room.players) { x.connected = false; x.offAt = Date.now(); }
-        if (room.phase === 'loading') { room.phase = 'band'; room.deadline = Date.now(); }
+        if (room.phase === 'loading' || room.phase as string === 'joker') { room.phase = 'band'; room.deadline = Date.now(); }
         return this.rooms.get(code) ?? this.open(room);
       }).finally(() => this.loading.delete(code));
       this.loading.set(code, p);

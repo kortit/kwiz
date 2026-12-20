@@ -5,8 +5,8 @@ export const BASE: string = import.meta.env.VITE_SERVER ?? 'http://localhost:808
 export type Link = 'idle' | 'opening' | 'open' | 'lost';
 export interface State { link: Link; view: View | null; error: string; signin?: boolean }
 type First = { t: 'create'; name: string; solo: boolean } | { t: 'join'; code: string; name: string } | { t: 'queue'; token: string; name: string } | { t: 'resume'; code: string; token: string };
-type Act = { t: 'start' | 'ready' | 'contest' | 'back' | 'again' | 'report' } | { t: 'configure'; options: Partial<Options> } | { t: 'theme'; theme: string }
-  | { t: 'band'; band: string } | { t: 'draft'; text: string } | { t: 'joker'; on: boolean } | { t: 'lock'; text: string } | { t: 'vote'; ballot: number; yes: boolean };
+type Act = { t: 'start' | 'ready' | 'contest' | 'back' | 'again' | 'report' | 'joker' } | { t: 'configure'; options: Partial<Options> } | { t: 'theme'; theme: string }
+  | { t: 'band'; band: string } | { t: 'draft'; text: string } | { t: 'lock'; text: string } | { t: 'vote'; ballot: number; yes: boolean };
 
 const ERRORS: Record<string, string> = {
   unknown: "Aucune table n'a ce code. Vérifie-le avec la personne qui t'invite.",

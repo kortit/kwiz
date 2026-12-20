@@ -24,8 +24,7 @@ input,select{accent-color:#8a1f38}
 
 /* The joker badge and the tick or cross pinned on a slate, so a glance at the bar tells the story. */
 .word{position:relative}
-.word.x2::after{content:'×2';position:absolute;right:-5cqw;top:-16cqh;display:grid;place-items:center;width:max(30px,26cqw);aspect-ratio:1;border:2px solid #7a4a08;border-radius:50%;background:#f4b63f;color:#4a1020;font:700 max(14px,12cqw)/1 Cabin,sans-serif;animation:land .55s cubic-bezier(.2,1.4,.4,1) both}
-.word.played span{color:#ffe08a}
+.word.joked::after{content:'';position:absolute;right:-5cqw;top:-16cqh;width:max(30px,26cqw);aspect-ratio:1;border:2px solid #7a4a08;border-radius:50%;background:#fff3d0 center/78% no-repeat url("/joker.svg");animation:land .55s cubic-bezier(.2,1.4,.4,1) both}
 .word.yes::before,.word.no::before{content:'';position:absolute;left:-5cqw;top:-16cqh;width:max(30px,26cqw);aspect-ratio:1;border-radius:50%;background:#1f7a4d center/62% no-repeat url("/tick.svg");animation:land .5s .35s cubic-bezier(.2,1.4,.4,1) both}
 .word.no::before{background-color:#b3261e;background-image:url("/cross.svg")}
 .word.place::before{content:none}
@@ -115,26 +114,21 @@ fieldset:disabled .chip input{cursor:default}
 #rep{flex:1;height:52px;padding:0 14px;border:0;border-radius:6px;background:#263331;color:#fff;font:400 26px "Caveat Brush",cursive}
 #rep::placeholder{color:#c9d0cc}
 .reply .go{height:52px}
-.joker{display:flex;align-items:center;gap:22px;margin:4px 0 16px}
-.joker h2{margin-bottom:8px!important}
-.jcard{position:relative;flex:none;display:grid;place-items:center;align-content:center;width:84px;height:116px;border:3px solid #8a1f38;border-radius:10px;background:#fff;box-shadow:0 6px 14px rgba(43,26,23,.3);rotate:-6deg;animation:offer 1.6s ease-in-out infinite alternate}
-.jcard .icon{width:56px;height:56px}
-.jcard b{font:400 34px/1 "Caveat Brush",cursive;color:#8a1f38}
-.jcard i{position:absolute;inset:-60px;z-index:-1;border-radius:50%;opacity:0;background:repeating-conic-gradient(#f4b63f 0 12deg,transparent 12deg 24deg);mask:radial-gradient(closest-side,#000 45%,transparent)}
-.joker{isolation:isolate}
-.joker>div:last-child{position:relative;z-index:1}
-.joker.on .jcard{border-color:#c98a1b;background:#fff3d0;animation:slam .6s cubic-bezier(.3,0,.3,1) both}
-.joker.on .jcard i{opacity:.8;animation:rays 9s linear infinite}
-@keyframes offer{to{rotate:4deg;translate:0 -5px}}
-@keyframes slam{0%{scale:1}35%{scale:2.3;rotate:14deg;translate:20px -30px}62%{scale:.9;rotate:-9deg}80%{scale:1.08}100%{scale:1;rotate:-6deg}}
+.slam{position:fixed;inset:0;z-index:5;display:grid;place-items:center;pointer-events:none;font-size:clamp(15px,2.6vmin,28px)}
+.jcard{position:relative;isolation:isolate;display:grid;place-items:center;align-content:center;width:9em;height:12.6em;border:.2em solid #c98a1b;border-radius:.9em;background:#fff3d0;box-shadow:0 1em 2em rgba(0,0,0,.4);animation:slam 1.5s both}
+.jcard .icon{width:6.4em;height:6.4em}
+.jcard b{font:400 2.6em/1 "Caveat Brush",cursive;color:#8a1f38}
+.jcard i{position:absolute;inset:-9em -11em;z-index:-2;border-radius:50%;background:repeating-conic-gradient(#f4b63f 0 12deg,transparent 12deg 24deg);mask:radial-gradient(closest-side,#000 40%,transparent);animation:rays 9s linear infinite}
+.jcard::before{content:'';position:absolute;inset:0;z-index:-1;border-radius:.7em;background:#fff3d0}
+@keyframes slam{0%{opacity:0;scale:3.4;rotate:32deg}16%{opacity:1;scale:.88;rotate:-8deg}26%{scale:1.08}34%,76%{opacity:1;scale:1;rotate:-6deg;translate:0}100%{opacity:0;scale:.3;rotate:4deg;translate:0 12vh}}
+.jbtn{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;margin-top:12px;padding:6px 14px;border:2px solid #c98a1b;border-radius:6px;background:#fff3d0;color:#3a0f1a;text-align:left}
+.jbtn:hover{background:#f9d98c}
+.jbtn .icon{width:34px;height:34px;animation:offer 1.2s ease-in-out infinite alternate}
+.jbtn b,.jbtn small{display:block}
+.jbtn small{font-size:15px;line-height:1.25}
+@keyframes offer{from{rotate:-9deg}to{rotate:9deg}}
+.jokers{display:flex;align-items:center;gap:8px;margin-top:10px!important;font-weight:700;color:#8a1f38;animation:land .5s cubic-bezier(.2,1.4,.4,1) both}
 @keyframes rays{to{rotate:360deg}}
-.stakes{display:flex;flex-wrap:wrap;gap:4px 18px;margin:0!important;font-weight:700}
-.stakes span{white-space:nowrap}
-.stakes .icon{margin-right:6px}
-.gold{display:inline-flex;align-items:center;gap:8px;background:#f4b63f;color:#3a0f1a}
-.gold:hover{background:#ffcb5e}
-.jokers{margin:12px 0}
-.jokers li{display:flex;align-items:center;gap:6px;background:#f9d98c;animation:land .5s cubic-bezier(.2,1.4,.4,1) both}
 .ribbon{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;margin-top:12px!important;padding:8px 14px;border-radius:6px;background:#f9d98c;color:#3a0f1a}
 .verdict{display:flex;align-items:center;gap:14px;margin-bottom:12px;padding:10px 16px;border-radius:6px;color:#fff;background:#5b463d}
 .verdict.good{background:#1f7a4d;animation:won .6s cubic-bezier(.2,1.4,.4,1) both}
@@ -176,10 +170,6 @@ em{font-style:normal;font-weight:700;font-variant-numeric:tabular-nums}
   .picks button{font-size:20px}
   .pill{padding:0 12px}
   .spare,.long{display:none}
-  .jcard{width:70px;height:96px}
-  .jcard .icon{width:44px;height:44px}
-  .jcard b{font-size:28px}
-  .joker{gap:16px}
   .verdict{padding:7px 14px;margin-bottom:8px}
   .verdict>.icon{width:32px;height:32px}
   .verdict b,.verdict em{font-size:26px}
@@ -207,12 +197,9 @@ em{font-style:normal;font-weight:700;font-variant-numeric:tabular-nums}
   .picks button{min-height:5.2em;font-size:1.7em}
   .picks small{font-size:.55em}
   .mine{font-size:1.7em;min-height:2em}
-  .joker{gap:2.4em;margin:1em 0 2em}
-  .jcard{width:8em;height:11em}
-  .jcard .icon{width:5.4em;height:5.4em}
-  .jcard b{font-size:3.2em}
-  .jcard i{inset:-5em}
-  .stakes{font-size:1.25em}
+  .jbtn{margin-top:1.2em;padding:.7em 1.2em}
+  .jbtn .icon{width:2.6em;height:2.6em}
+  .jbtn small{font-size:.85em}
   .ribbon{margin-top:1.2em!important;font-size:1.1em}
   .verdict{gap:1em;margin-bottom:1.2em;padding:.7em 1.2em}
   .verdict>.icon{width:3.6em;height:3.6em}
