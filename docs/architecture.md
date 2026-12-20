@@ -21,8 +21,7 @@ flowchart LR
   B <-->|"WebSocket: the game<br>HTTPS: sign-in, wake-up"| G["Game server<br>Container Apps, 0 or 1 copy"]
   G -->|managed identity| C[("Cosmos DB<br>free tier")]
   G <-->|sign-in| O["Google, Microsoft, Discord"]
-  H["GitHub"] -->|server image| S
-  H -->|deploys| G
+  H["GitHub"] -->|server image| G
 ```
 
 1. The page comes from static hosting, which is always up and free. The bistro appears straight away.
