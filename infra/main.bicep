@@ -7,8 +7,8 @@ param adminId string
 param image string = ''
 @description('Public identifier of Kwiz at Google. Empty: no sign-in, so no public play.')
 param googleClientId string = trim(loadTextContent('google-client-id'))
-@description('GitHub repository whose main branch may publish new versions, through its "production" environment.')
-param githubRepo string = 'kortit/kwiz'
+@description('GitHub repository whose main branch may publish new versions, through its "production" environment. GitHub names it with the owner\'s and the repository\'s numeric ids, so a renamed or recreated repository with the same name is not trusted.')
+param githubRepo string = 'kortit@71223585/kwiz@1503351623'
 param budgetStart string = '${utcNow('yyyy-MM')}-01'
 
 var id = uniqueString(resourceGroup().id)
