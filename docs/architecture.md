@@ -22,7 +22,8 @@ flowchart LR
   B <-->|"WebSocket: the game<br>HTTPS: sign-in, wake-up"| G["Game server<br>Container Apps, 0 or 1 copy"]
   G -->|managed identity| C[("Cosmos DB<br>free tier")]
   G <-->|sign-in| O["Google, Microsoft, Discord"]
-  H["GitHub"] -->|server image| G
+  H["GitHub"] -->|"tested image, by digest"| G
+  H -->|page| S
 ```
 
 1. The page comes from static hosting, which is always up and free. The bistro appears straight away.
@@ -40,8 +41,9 @@ flowchart LR
 | Language | **TypeScript everywhere**, Node 24 | Message types and rules are shared by browser and server. |
 | Frontend | **Vite + Preact**, plain CSS | The bistro page is already plain HTML/CSS/JS. Preact handles the changing parts (card, scores, lobby) and weighs very little. |
 | Server | **Node's own HTTP server + `ws`** | One health page and one WebSocket need no framework. A game framework such as Colyseus adds state syncing we don't need. |
-| Container image | **GitHub Container Registry, public** | Free. GitHub tests each push to `main` and builds the image, tagged with the commit. It holds no questions and no secrets. |
-| Infrastructure | **Bicep + `tools/deploy.sh`** | Repeatable from a signed-in PC, always from a pushed commit. GitHub has no access to Azure. |
+| Container image | **GitHub Container Registry, public** | Free. Tagged with the commit, but Azure runs it **by digest**, so rewriting a tag changes nothing online. It holds no questions and no secrets. |
+| Releases | **GitHub Actions, on every push to `main`** | Tests, builds the image, then puts the server and the page online. See §9b. |
+| Infrastructure | **Bicep + `tools/deploy.sh`** | Changes to the Azure resources themselves, from the owner's PC: they hand out rights, so GitHub can't make them. |
 | Region | **France Central**; East US 2 for Static Web Apps | Close to French players. Static Web Apps isn't offered in France Central and West Europe refuses new customers. Its files are served worldwide and hold no player data. |
 
 **The free tier must be switched on when the Cosmos account is created.** It can't be added later, and there is one per subscription.
@@ -148,13 +150,35 @@ Three test servers on each version, 12 wake-ups each, from a PC in France.
 **Decision: Express.** The menu is on screen while the server wakes. Express has no custom domains yet, so the page
 keeps its `azurestaticapps.net` address.
 
+## 9b. Releases and who can make them
+
+```mermaid
+flowchart LR
+  P["Push or merge<br>to main"] --> T["test<br>types, tests, build"] --> I["image<br>ghcr.io, by digest"] --> D["deploy<br>environment: production"]
+  D -->|"signs in as kwiz-deploy<br>(no password)"| A["Azure: server image, page"]
+```
+
+- **Pull requests and other branches** are tested only. They never get the image or the deploy step.
+- **The `production` environment on GitHub** only accepts the `main` branch. It holds three plain values: the
+  identity's client id, the tenant and the subscription. None of them is a secret.
+- **Azure trusts GitHub's signed word** that a job runs in this repository's `production` environment
+  (a *federated credential*). There is no password or key to steal or rotate.
+- **`kwiz-deploy` can do two things**: change the server app (*Container Apps Contributor* on the app and its
+  environment) and fetch the page's publishing key (a custom role with two permissions). It can't read the database,
+  touch other resources, spend money elsewhere or give anyone rights.
+- **So anyone who can push to `main` can release**, without any Azure role. Who that is is a GitHub setting:
+  collaborators, and the rules on `main`.
+- **Changing the Azure resources** (`infra/main.bicep`) is still done by the owner with `bash tools/deploy.sh`.
+- The released code runs as the game server, with its access to the game data (accounts, sessions, rooms). Releasing
+  is trusted work: give write access accordingly.
+
 ## 10. What exists, and what comes next
 
 | Done | Next |
 |---|---|
 | Rules, with tests | Register Kwiz with Google |
 | Private rooms, solo practice, reconnection | Profiles, history, questions already seen |
-| Questions in Cosmos, deployment script | Screen to moderate reports and alias candidates |
+| Questions in Cosmos, releases from GitHub | Screen to moderate reports and alias candidates |
 | Robot players for testing | Load test |
 | Google sign-in, public queue | Fair-play reputation, reporting players, Microsoft and Discord |
 
@@ -163,11 +187,11 @@ apps/web         bistro UI
 apps/server      rooms, WebSocket, Cosmos
 packages/rules   game rules, answer matching, themes
 infra            Bicep
-tools            deploy, question import, robot players
+tools            release, deploy, question import, robot players
 art              Blender scene
 ```
 
-Run it locally: `npm install`, then `npm run dev:server` and `npm run dev:web`. It reads `questions.json` and keeps rooms in memory.
+Run it locally: `npm install`, then `npm run dev`. It reads `questions.json`, keeps rooms in memory, and stands in for Google.
 Robots: `node tools/bots.mjs <code> 3`.
 
 ## 11. Still to decide

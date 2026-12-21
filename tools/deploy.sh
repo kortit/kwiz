@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Puts the pushed version of Kwiz online. Needs `az login` and `gh auth login`. Usage: bash tools/deploy.sh
-# GitHub tests each push and builds its server image; this script waits for that image.
+# Changes the Azure resources themselves (infra/main.bicep), from a signed-in PC: only the subscription's owner can,
+# since it hands out rights. Everyday versions go online by themselves from GitHub, see .github/workflows/main.yml.
+# Needs `az login` and `gh auth login`. Usage: bash tools/deploy.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export MSYS_NO_PATHCONV=1 PYTHONIOENCODING=utf-8 PYTHONUTF8=1
@@ -13,42 +14,36 @@ NAME="kwiz-${SHA:0:7}-$(date -u +%H%M%S)"
 
 echo "== server image ${SHA:0:7}"
 for _ in $(seq 30); do
-  RUN=$(gh run list -w image.yml -c "$SHA" --json databaseId --jq '.[0].databaseId // empty')
+  RUN=$(gh run list -w main.yml -c "$SHA" -e push --json databaseId --jq '.[0].databaseId // empty')
   [ -n "$RUN" ] && break
   sleep 2
 done
 [ -n "$RUN" ] || { echo "GitHub has not started building this version."; exit 1; }
-gh run watch "$RUN" --exit-status -i 5 > /dev/null || { echo "The build failed: gh run view $RUN --log-failed"; exit 1; }
+# Only the image job matters here: this script may be what makes the deploy job possible.
+for _ in $(seq 120); do
+  STATE=$(gh run view "$RUN" --json jobs --jq '.jobs[] | select(.name == "image") | .status + " " + .conclusion')
+  [[ $STATE == completed* ]] && break
+  sleep 5
+done
+[ "$STATE" = "completed success" ] || { echo "The image was not built: gh run view $RUN"; exit 1; }
+# The digest names these exact bytes, so a tag rewritten later changes nothing online.
+REPO=kortit/kwiz-server
+TOKEN=$(curl -sf "https://ghcr.io/token?scope=repository:$REPO:pull" | sed -E 's/.*"token":"([^"]+)".*/\1/')
+DIGEST=$(curl -sfI -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.manifest.v1+json" \
+  "https://ghcr.io/v2/$REPO/manifests/$SHA" | tr -d '\r' | sed -n 's/^docker-content-digest: //Ip')
+[[ $DIGEST == sha256:* ]] || { echo "Could not find the image's digest."; exit 1; }
 
 echo "== Azure resources"
 az deployment group create -g $GROUP -n "$NAME" -f infra/main.bicep -o none \
-  -p adminId="$(az ad signed-in-user show --query id -o tsv)" image="ghcr.io/kortit/kwiz-server:$SHA"
+  -p adminId="$(az ad signed-in-user show --query id -o tsv)" image="ghcr.io/$REPO@$DIGEST"
 get() { az deployment group show -g $GROUP -n "$NAME" --query "properties.outputs.$1.value" -o tsv | tr -d '\r'; }
 SERVER=$(get server)
-SITE=$(get site)
-CLIENT_ID=$(tr -d '[:space:]' < infra/google-client-id)
 
-echo "== page"
-VITE_SERVER="$SERVER" VITE_GOOGLE_CLIENT_ID="$CLIENT_ID" npm run -s build:web
-cat > dist/web/staticwebapp.config.json <<EOF
-{
-  "globalHeaders": {
-    "Content-Security-Policy": "default-src 'self'; connect-src 'self' $SERVER ${SERVER/https/wss}; img-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
-    "Referrer-Policy": "no-referrer",
-    "X-Content-Type-Options": "nosniff",
-    "Permissions-Policy": "camera=(), microphone=(), geolocation=()"
-  },
-  "routes": [
-    { "route": "/assets/*", "headers": { "Cache-Control": "public, max-age=31536000, immutable" } },
-    { "route": "/img/*", "headers": { "Cache-Control": "public, max-age=86400" } }
-  ]
-}
-EOF
-SWA_CLI_DEPLOYMENT_TOKEN=$(az staticwebapp secrets list -n kwiz -g $GROUP --query properties.apiKey -o tsv | tr -d '\r') \
-  npx -y @azure/static-web-apps-cli@2 deploy dist/web --env production --no-use-keychain
+bash tools/publish-web.sh "$SERVER"
 
 echo "== check"
 curl -sf --retry 8 --retry-all-errors --max-time 60 "$SERVER/health"
 echo
-echo "Page:   $SITE"
+echo "Page:   $(get site)"
 echo "Server: $SERVER"
+echo "GitHub signs in as: $(get deployer)"
