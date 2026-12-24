@@ -17,6 +17,11 @@ export const Joker = () => <svg class="icon jester" viewBox="0 0 48 48" aria-hid
   <path fill="#f4b63f" d="M10 33h28a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2z" />
   <g fill="#f4b63f" stroke="#7a4a08" stroke-width="1"><circle cx="5" cy="18" r="3.4" /><circle cx="43" cy="18" r="3.4" /><circle cx="24" cy="8" r="3.4" /></g></svg>;
 
+/** The bell a bistro rings for the last round. */
+export const Bell = () => <svg class="icon" viewBox="0 0 48 48" aria-hidden="true">
+  <circle cx="24" cy="40" r="4.5" fill="#7a4a08" /><path fill="#f4b63f" stroke="#7a4a08" stroke-width="1.5" stroke-linejoin="round" d="M24 6c-8 0-12 6-12 14 0 9-3 12-6 16h36c-3-4-6-7-6-16 0-8-4-14-12-14z" />
+  <circle cx="24" cy="6" r="3" fill="#7a4a08" /></svg>;
+
 export const Google = () => <svg viewBox="0 0 48 48" width="20" height="20" aria-hidden="true">
   <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
   <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />

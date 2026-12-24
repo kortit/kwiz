@@ -32,6 +32,8 @@ export class Hub {
     if (!p) {
       p = this.store.loadRoom(code).then(room => {
         if (!room) return null;
+        // Saved before games were counted in laps: finish with the last round.
+        if (!room.due) Object.assign(room, { laps: 1, lap: 1, due: [], finale: false, picks: {}, options: { ...room.options, laps: 0 } });
         // The server restarted or the room was forgotten: nobody is connected yet.
         for (const x of room.players) { x.connected = false; x.offAt = Date.now(); }
         if (room.phase === 'loading' || room.phase as string === 'joker') { room.phase = 'band'; room.deadline = Date.now(); }

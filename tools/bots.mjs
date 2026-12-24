@@ -39,7 +39,7 @@ export function bot(code, name, server, origin, { token = '', quick = false, log
     if (step === done) return;
     done = step;
     const wait = f => setTimeout(f, 200 + Math.random() * (quick ? 60 : v.phase === 'question' ? 6000 : 1500));
-    if (v.phase === 'theme' && v.masterId === me) wait(() => act({ t: 'theme', theme: some(v.offered) }));
+    if (v.phase === 'theme' && (v.finale || v.masterId === me)) wait(() => act({ t: 'theme', theme: some(v.offered) }));
     if (v.phase === 'band' && v.masterId === me) wait(() => act({ t: 'band', band: some(['facile', 'moyen', 'difficile']) }));
     if (v.phase === 'question' && !v.you.watching) wait(() => {
       const right = known.get(v.question.text)?.[0] ?? '', luck = Math.random();

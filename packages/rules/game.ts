@@ -9,7 +9,8 @@ export type Band = 'facile' | 'moyen' | 'difficile';
 export type Mode = 'vote' | 'auto' | 'arbitre';
 export type Phase = 'lobby' | 'theme' | 'band' | 'loading' | 'question' | 'vote' | 'reveal' | 'final';
 export interface Question { id: string; text: string; answers: string[]; difficulty: number }
-export interface Options { rounds: number; seconds: number; mode: Mode; jokers: boolean; themes: string[] }
+/** `laps`: how many times each player chooses. 0 lets the size of the table decide. */
+export interface Options { laps: number; seconds: number; mode: Mode; jokers: boolean; themes: string[] }
 export interface Player {
   id: string; name: string; key: string; connected: boolean; offAt: number; left: boolean;
   watching: boolean; late: boolean;
@@ -23,7 +24,9 @@ export interface Entry { text: string; locked: boolean; joker: boolean; verdict:
 export interface Ballot { text: string; pids: string[]; votes: Record<string, boolean>; result: boolean | null }
 export interface Room {
   code: string; solo: boolean; public?: boolean; hostId: string; phase: Phase; deadline: number; options: Options; players: Player[];
-  round: number; cursor: number; masterId: string; offered: string[]; theme: string; band: Band; used: string[];
+  /** `due`: who still has to choose in this lap. `finale`: the last round, where the whole table votes in `picks`. */
+  laps: number; lap: number; due: string[]; finale: boolean; picks: Record<string, string>;
+  round: number; masterId: string; offered: string[]; theme: string; band: Band; used: string[];
   question: Question | null; entries: Record<string, Entry>; ballots: Ballot[]; ready: string[];
 }
 export type Event =
@@ -40,12 +43,17 @@ export type Event =
 export type Effect = { t: 'pick'; theme: string; band: Band; exclude: string[] } | { t: 'alias'; questionId: string; text: string };
 export interface Ctx { now: number; random: () => number }
 
-export const MAX_PLAYERS = 12, MIN_PUBLIC = 3, MAX_JOKERS = 3, MAX_CONTESTS = 2, MAX_TEXT = 80;
+export const MAX_PLAYERS = 12, MIN_PUBLIC = 3, MAX_JOKERS = 3, MAX_CONTESTS = 2, MAX_TEXT = 80, MAX_LAPS = 5;
 /** A joker pays this for each opponent who fails, up to a limit, if you are right yourself. */
 export const JOKER_EACH = 2, JOKER_MAX = 6;
 export const BANDS: Band[] = ['facile', 'moyen', 'difficile'];
 export const bandOf = (d: number): Band => (d < 55 ? 'facile' : d < 85 ? 'moyen' : 'difficile');
 export const pointsFor = (d: number) => 1 + Math.floor(d / 25);
+/** The last round: points count double, but not what a joker brings. */
+export const FINALE = 2;
+const SOLO_ROUNDS = 10;
+/** Everyone chooses equally often, in a game of about ten rounds. */
+export const lapsFor = (players: number) => Math.min(MAX_LAPS, Math.max(1, Math.round(9 / Math.max(1, players))));
 /** Answers still in flight when the clock hits zero are accepted for this long. */
 export const GRACE = 600;
 export const HOST_AWAY = 30_000;
@@ -58,8 +66,8 @@ const TIME = { theme: 15_000, band: 12_000, away: 3_000, vote: 15_000, reveal: 1
 
 export const newRoom = (code: string, solo = false, open = false): Room => ({
   code, solo, public: open, hostId: '', phase: 'lobby', deadline: 0,
-  options: { rounds: 10, seconds: 30, mode: 'vote', jokers: true, themes: Object.keys(THEMES) },
-  players: [], round: 0, cursor: -1, masterId: '', offered: [], theme: '', band: 'moyen', used: [],
+  options: { laps: 0, seconds: 30, mode: 'vote', jokers: true, themes: Object.keys(THEMES) },
+  players: [], laps: 1, lap: 0, due: [], finale: false, picks: {}, round: 0, masterId: '', offered: [], theme: '', band: 'moyen', used: [],
   question: null, entries: {}, ballots: [], ready: [],
 });
 
@@ -91,23 +99,50 @@ function passHost(r: Room) {
   if (next) r.hostId = next.id;
 }
 
+const lapsOf = (r: Room) => (r.solo ? SOLO_ROUNDS : r.options.laps || lapsFor(r.players.filter(p => !p.left).length));
+
+function begin(r: Room, c: Ctx) {
+  Object.assign(r, { laps: lapsOf(r), lap: 0, due: [], finale: false, round: 0 });
+  nextRound(r, c);
+}
+
+/** How many rounds the game will have, as far as we can tell: it changes when players come and go. */
+function total(r: Room) {
+  const here = r.players.filter(p => !p.left && !idle(r, p)), last = r.solo ? 0 : 1;
+  if (r.phase === 'lobby') return lapsOf(r) * here.length + last;
+  if (r.phase === 'final' || r.finale) return r.round;
+  return r.round + here.filter(p => r.due.includes(p.id)).length + (r.laps - r.lap) * here.length + last;
+}
+
+/**
+ * Who chooses next. In each lap every player chooses once. Someone away is passed over and chooses
+ * later in the lap if they come back. Returns null when all laps are done.
+ */
+function nextMaster(r: Room, c: Ctx): Player | null {
+  for (;;) {
+    const due = playing(r).filter(p => r.due.includes(p.id));
+    const p = due.find(x => x.connected) ?? due.find(x => present(x, c));
+    if (p) { r.due = r.due.filter(id => id !== p.id); return p; }
+    if (r.lap >= r.laps) return null;
+    r.lap++;
+    r.due = r.players.filter(x => !x.left).map(x => x.id);
+  }
+}
+
 function nextRound(r: Room, c: Ctx) {
   for (const p of r.players) if (!p.left) p.watching = idle(r, p);
-  r.entries = {}; r.ballots = []; r.ready = []; r.question = null;
+  r.entries = {}; r.ballots = []; r.ready = []; r.question = null; r.picks = {};
   const alone = r.public && playing(r).filter(p => p.connected || c.now - p.offAt < SEAT_HELD).length < 2;
-  if (r.round >= r.options.rounds || alone) { r.phase = 'final'; r.deadline = 0; return; }
+  const master = alone || r.finale ? null : nextMaster(r, c);
+  if (alone || r.finale || (!master && r.solo) || !playing(r).length) { r.phase = 'final'; r.deadline = 0; return; }
+  r.finale = !master;
+  r.masterId = master?.id ?? '';
   r.round++;
   for (const p of playing(r)) r.entries[p.id] = { text: '', locked: false, joker: false, verdict: 'none', gain: 0, bonus: 0, rare: false, voted: false };
-  // The round master rotates among the players who are really here.
-  const n = r.players.length;
-  for (let k = 1; k <= n; k++) {
-    const i = (r.cursor + k) % n, p = r.players[i];
-    if (!p.left && !p.watching && p.connected) { r.cursor = i; r.masterId = p.id; break; }
-  }
   const fresh = r.options.themes.filter(t => !r.offered.includes(t)), stale = r.options.themes.filter(t => r.offered.includes(t));
   r.offered = [...shuffled(fresh, c), ...shuffled(stale, c)].slice(0, 3);
   r.phase = 'theme';
-  r.deadline = c.now + (find(r, r.masterId)?.connected ? TIME.theme : TIME.away);
+  r.deadline = c.now + (r.finale || master?.connected ? TIME.theme : TIME.away);
 }
 
 function chooseTheme(r: Room, c: Ctx, theme: string) {
@@ -121,6 +156,14 @@ function chooseBand(r: Room, band: Band): Effect[] {
   return [{ t: 'pick', theme: r.theme, band, exclude: r.used }];
 }
 
+/** The finale's theme is the one with the most votes. A tie, or no vote at all, is left to chance. */
+function closePoll(r: Room, c: Ctx): Effect[] {
+  const votes = (t: string) => Object.values(r.picks).filter(x => x === t).length;
+  const most = Math.max(...r.offered.map(votes)), best = r.offered.filter(t => votes(t) === most);
+  r.theme = best[Math.floor(c.random() * best.length)];
+  return chooseBand(r, 'moyen');
+}
+
 function settle(r: Room) {
   const points = pointsFor(r.question!.difficulty), all = Object.values(r.entries);
   const right = all.filter(e => e.verdict === 'ok').length;
@@ -129,7 +172,7 @@ function settle(r: Room) {
   for (const e of all) {
     e.rare = e.verdict === 'ok' && right === 1 && all.length >= 3;
     e.bonus = e.joker && e.verdict === 'ok' ? Math.min(JOKER_MAX, failed * JOKER_EACH) : 0;
-    e.gain = e.verdict === 'ok' ? points + (e.rare ? 1 : 0) + e.bonus : 0;
+    e.gain = e.verdict === 'ok' ? (points + (e.rare ? 1 : 0)) * (r.finale ? FINALE : 1) + e.bonus : 0;
   }
 }
 
@@ -204,6 +247,7 @@ function endReveal(r: Room, c: Ctx): Effect[] {
 function advance(r: Room, c: Ctx): Effect[] {
   const p = playing(r).filter(x => present(x, c));
   if (!p.length) return [];
+  if (r.phase === 'theme' && r.finale && p.every(x => x.id in r.picks)) return closePoll(r, c);
   if (r.phase === 'question' && p.every(x => r.entries[x.id]?.locked)) return endQuestion(r, c);
   if (r.phase === 'vote') return closeVote(r, c, false);
   if (r.phase === 'reveal' && p.every(x => r.ready.includes(x.id))) return endReveal(r, c);
@@ -212,8 +256,10 @@ function advance(r: Room, c: Ctx): Effect[] {
 
 function timeout(r: Room, c: Ctx): Effect[] {
   switch (r.phase) {
-    case 'theme': chooseTheme(r, c, r.offered[Math.floor(c.random() * r.offered.length)]); return [];
-    case 'band': return chooseBand(r, BANDS[Math.floor(c.random() * 3)]);
+    case 'theme':
+      if (r.finale) return closePoll(r, c);
+      chooseTheme(r, c, r.offered[Math.floor(c.random() * r.offered.length)]); return [];
+    case 'band': return chooseBand(r, r.finale ? 'moyen' : BANDS[Math.floor(c.random() * 3)]);
     case 'question': return endQuestion(r, c);
     case 'vote': return closeVote(r, c, true);
     case 'reveal': return endReveal(r, c);
@@ -221,7 +267,7 @@ function timeout(r: Room, c: Ctx): Effect[] {
       r.deadline = 0;
       if (!r.public) return [];
       r.players = r.players.filter(p => present(p, c));
-      if (r.players.length >= MIN_PUBLIC) nextRound(r, c);
+      if (r.players.length >= MIN_PUBLIC) begin(r, c);
       return [];
     default: r.deadline = 0; return [];
   }
@@ -231,7 +277,7 @@ export function cleanOptions(o: Partial<Options>, old: Options): Options {
   const n = (v: unknown, min: number, max: number, d: number) => (Number.isInteger(v) ? Math.min(max, Math.max(min, v as number)) : d);
   const themes = Array.isArray(o.themes) ? [...new Set(o.themes.filter(t => typeof t === 'string' && Object.hasOwn(THEMES, t)))] : old.themes;
   return {
-    rounds: n(o.rounds, 3, 20, old.rounds),
+    laps: n(o.laps, 0, MAX_LAPS, old.laps),
     seconds: n(o.seconds, 15, 60, old.seconds),
     mode: o.mode === 'vote' || o.mode === 'auto' || o.mode === 'arbitre' ? o.mode : old.mode,
     jokers: typeof o.jokers === 'boolean' ? o.jokers : old.jokers,
@@ -262,7 +308,12 @@ function step(r: Room, e: Event, c: Ctx): Effect[] {
   if (e.t === 'question') {
     if (r.phase !== 'loading') return [];
     // No question could be found: give the round back rather than lose it.
-    if (!e.question) { r.round--; nextRound(r, c); return []; }
+    if (!e.question) {
+      r.round--;
+      if (r.finale) r.finale = false; else r.due.unshift(r.masterId);
+      nextRound(r, c);
+      return [];
+    }
     r.question = e.question;
     r.used.push(e.question.id);
     r.phase = 'question';
@@ -304,9 +355,10 @@ function step(r: Room, e: Event, c: Ctx): Effect[] {
       if (host && r.phase === 'lobby') r.options = cleanOptions(e.options, r.options);
       return [];
     case 'start':
-      if (host && r.phase === 'lobby' && (r.solo || r.players.filter(x => x.connected).length >= 2)) nextRound(r, c);
+      if (host && r.phase === 'lobby' && (r.solo || r.players.filter(x => x.connected).length >= 2)) begin(r, c);
       return [];
     case 'theme':
+      if (r.phase === 'theme' && r.finale && entry && r.offered.includes(e.theme)) { r.picks[p.id] = e.theme; return advance(r, c); }
       if (r.phase === 'theme' && r.masterId === p.id && r.offered.includes(e.theme)) chooseTheme(r, c, e.theme);
       return [];
     case 'band':
@@ -342,8 +394,8 @@ function step(r: Room, e: Event, c: Ctx): Effect[] {
       if (!host || r.phase !== 'final') return [];
       r.players = r.players.filter(x => !x.left);
       for (const x of r.players) Object.assign(x, { score: 0, correct: 0, weight: 0, jokers: 0, contests: 0, late: false, watching: false });
-      Object.assign(r, { phase: 'lobby', round: 0, deadline: 0, masterId: '' });
-      if (r.solo) nextRound(r, c);
+      Object.assign(r, { phase: 'lobby', round: 0, deadline: 0, masterId: '', finale: false });
+      if (r.solo) begin(r, c);
       return [];
   }
 }
@@ -365,18 +417,19 @@ export function view(r: Room, id: string, now: number) {
   const open = r.phase === 'vote' || r.phase === 'reveal', done = r.phase === 'reveal';
   const q = r.question, me = find(r, id), mine = r.entries[id];
   return {
-    now, code: r.code, solo: r.solo, public: !!r.public, phase: r.phase, deadline: r.deadline, options: r.options, hostId: r.hostId, masterId: r.masterId, round: r.round,
-    offered: r.phase === 'theme' ? r.offered : [], theme: r.theme, band: r.band, ready: r.ready,
-    question: q && { id: q.id, text: q.text, points: pointsFor(q.difficulty), answer: open ? q.answers[0] : null },
+    now, code: r.code, solo: r.solo, public: !!r.public, phase: r.phase, deadline: r.deadline, options: r.options, hostId: r.hostId, masterId: r.masterId, round: r.round, total: total(r), finale: r.finale,
+    offered: r.phase === 'theme' ? r.offered : [], tally: r.phase === 'theme' && r.finale ? r.offered.map(t => Object.values(r.picks).filter(x => x === t).length) : [],
+    theme: r.theme, band: r.band, ready: r.ready,
+    question: q && { id: q.id, text: q.text, points: pointsFor(q.difficulty) * (r.finale ? FINALE : 1), answer: open ? q.answers[0] : null },
     you: me ? {
-      id, idle: idle(r, me), text: mine?.text ?? '', locked: !!mine?.locked, joker: !!mine?.joker, watching: me.watching,
+      id, idle: idle(r, me), text: mine?.text ?? '', locked: !!mine?.locked, joker: !!mine?.joker, watching: me.watching, pick: r.picks[id] ?? '',
       jokersLeft: jokersLeft(r, me), canContest: canContest(r, me), contested: r.phase === 'reveal' && r.ballots.some(b => b.result === null && b.pids.includes(id)),
     } : null,
     players: (r.phase === 'final' ? ranking(r) : r.players.filter(p => !p.left)).map(p => {
       const e = r.entries[p.id];
       return {
         id: p.id, name: p.name, connected: p.connected, watching: p.watching, late: p.late, left: p.left, correct: p.correct,
-        score: p.score + (done && e ? e.gain : 0), locked: !!e?.locked, joker: !!e?.joker,
+        score: p.score + (done && e ? e.gain : 0), locked: !!e?.locked || (r.phase === 'theme' && p.id in r.picks), joker: !!e?.joker,
         answer: done && e ? { text: e.text, verdict: e.verdict, gain: e.gain, rare: e.rare, joker: e.joker, bonus: e.bonus } : null,
       };
     }),

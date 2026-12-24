@@ -6,11 +6,11 @@ import './game.css';
 import { render, type ComponentChildren } from 'preact';
 import { createPortal } from 'preact/compat';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { JOKER_EACH, MAX_PLAYERS, MAX_TEXT, MIN_PUBLIC, type Mode, type View } from '../../../packages/rules/game.ts';
+import { JOKER_EACH, lapsFor, MAX_LAPS, MAX_PLAYERS, MAX_TEXT, MIN_PUBLIC, type Mode, type View } from '../../../packages/rules/game.ts';
 import { THEMES } from '../../../packages/rules/themes.ts';
 import * as account from './account.ts';
 import { act, clearError, comeBack, enter, leave, returning as isReturning, serverNow, subscribe, wake, type State } from './net.ts';
-import { Cross, Google, Joker as JokerIcon, Moon, Nothing, Pen, Sun, Tick } from './icons.tsx';
+import { Bell, Cross, Google, Joker as JokerIcon, Moon, Nothing, Pen, Sun, Tick } from './icons.tsx';
 import * as fx from './fx.ts';
 import * as scene from './scene.js';
 
@@ -45,6 +45,7 @@ function paint(v: View | null) {
     const a = p.answer, joker = p.joker ? ' joked' : '';
     if (!p.connected) scene.write(seat, p.name, 'absent', 'wait');
     else if (p.watching) scene.write(seat, p.name, 'regarde', 'wait');
+    else if (v.phase === 'theme' && v.finale) scene.write(seat, p.name, p.locked ? 'a voté' : 'vote…', 'wait');
     else if (v.phase === 'theme' || v.phase === 'band') scene.write(seat, p.name, p.id === v.masterId ? 'choisit…' : '', 'wait');
     else if (v.phase === 'question') scene.write(seat, p.name, p.locked ? 'prêt !' : '…', 'wait' + joker);
     else if (v.phase === 'vote') scene.write(seat, p.name, '?', 'wait' + joker);
@@ -151,17 +152,18 @@ function Lobby({ v }: { v: View }) {
       setCopied(true); setTimeout(() => setCopied(false), 2500);
     } catch { /* closed by the player */ }
   };
-  const pick = (k: 'rounds' | 'seconds', values: number[], unit: string) => <select disabled={!host} value={o[k]} onChange={e => act({ t: 'configure', options: { [k]: Number(e.currentTarget.value) } })}>
-    {values.map(x => <option value={x}>{x} {unit}</option>)}</select>;
+  const auto = lapsFor(v.players.length), laps = o.laps || auto, name = (n: number) => `${n} tournée${n > 1 ? 's' : ''}`;
+  const pick = (k: 'laps' | 'seconds', values: number[], label: (n: number) => string) => <select disabled={!host} value={o[k]} onChange={e => act({ t: 'configure', options: { [k]: Number(e.currentTarget.value) } })}>
+    {values.map(x => <option value={x}>{label(x)}</option>)}</select>;
   const toggle = (id: string) => act({ t: 'configure', options: { themes: o.themes.includes(id) ? o.themes.filter(t => t !== id) : [...o.themes, id] } });
   return <>
     <div class="invite"><div><small>Code de la table</small><strong>{v.code}</strong></div><button class="quiet" onClick={share}>{copied ? 'Lien copié' : 'Inviter'}</button></div>
     <ul class="people">{v.players.map(p => <li class={p.connected ? '' : 'off'}>{p.name}{p.id === v.hostId && <small> hôte</small>}{p.id === v.you?.id && <small> toi</small>}</li>)}</ul>
-    <details open={scene.wide.matches}><summary>Réglages : {o.rounds} manches, {o.seconds} s{o.themes.length < Object.keys(THEMES).length ? `, ${o.themes.length} thèmes` : ''}</summary>
+    <details open={scene.wide.matches}><summary>Réglages : {name(laps)}, soit {v.total} manches, {o.seconds} s{o.themes.length < Object.keys(THEMES).length ? `, ${o.themes.length} thèmes` : ''}</summary>
       {!host && <p class="hint">Seul l'hôte peut les changer.</p>}
       <div class="options">
-        <label>Manches{pick('rounds', [3, 5, 10, 15, 20], '')}</label>
-        <label>Temps par question{pick('seconds', [15, 20, 30, 45, 60], 's')}</label>
+        <label>Tournées, un choix de thème chacun{pick('laps', Array.from({ length: MAX_LAPS + 1 }, (_, i) => i), n => (n ? name(n) : `Automatique (${name(auto)})`))}</label>
+        <label>Temps par question{pick('seconds', [15, 20, 30, 45, 60], n => `${n} s`)}</label>
         <label>Réponses presque justes<select disabled={!host} value={o.mode} onChange={e => act({ t: 'configure', options: { mode: e.currentTarget.value as Mode } })}>
           <option value="vote">Les joueurs votent</option><option value="arbitre">L'hôte décide</option><option value="auto">Automatique</option></select></label>
         <label class="check"><input type="checkbox" disabled={!host} checked={o.jokers} onChange={e => act({ t: 'configure', options: { jokers: e.currentTarget.checked } })} />Jokers, trois chacun</label>
@@ -174,13 +176,24 @@ function Lobby({ v }: { v: View }) {
   </>;
 }
 
+/** La dernière tournée: the bell rings, then everyone votes for the theme. */
+function LastRound({ v }: { v: View }) {
+  const card = useRef<HTMLDivElement>(null), [ringing, setRinging] = useState(true), you = v.you!;
+  useEffect(() => { fx.play('joker', card.current); const t = setTimeout(() => setRinging(false), 1500); return () => clearTimeout(t); }, []);
+  return <><Head v={v} bar={15}>La dernière tournée</Head>
+    <h2>{you.watching ? 'La table vote pour le thème' : 'Vote pour le thème'}</h2>
+    <div class="picks">{v.offered.map((t, i) => <button disabled={you.watching} aria-pressed={you.pick === t} onClick={() => act({ t: 'theme', theme: t })}>{THEMES[t].name}<small>{v.tally[i]} voix</small></button>)}</div>
+    <p class="ribbon"><Bell /><b>Points doublés</b><span>Question moyenne. Le bonus du joker ne double pas.</span></p>
+    {ringing && createPortal(<div class="slam" aria-hidden="true"><div class="jcard bell" ref={card}><i /><Bell /><b>Dernière tournée !</b></div></div>, document.body)}</>;
+}
+
 function Choice({ v }: { v: View }) {
   const mine = v.masterId === v.you?.id, who = v.players.find(p => p.id === v.masterId)?.name ?? '';
   const theme = THEMES[v.theme]?.name;
-  if (!mine) return <><Head v={v}>Manche {v.round} sur {v.options.rounds}</Head>
+  if (!mine) return <><Head v={v}>Manche {v.round} sur {v.total}</Head>
     {v.phase === 'theme' ? <><Waiting>{who} choisit le thème.</Waiting><p class="offers">{v.offered.map(t => <span>{THEMES[t].name}</span>)}</p></>
       : <Waiting>{who} a choisi <b>{theme}</b>, et décide de la difficulté.</Waiting>}</>;
-  return <><Head v={v}>Manche {v.round} sur {v.options.rounds}</Head>
+  return <><Head v={v}>Manche {v.round} sur {v.total}</Head>
     {v.phase === 'theme' ? <><h2>Choisis le thème</h2><div class="picks">{v.offered.map(t => <button onClick={() => act({ t: 'theme', theme: t })}>{THEMES[t].name}</button>)}</div></>
       : <><h2>{theme}, quelle difficulté ?</h2><div class="picks">
         <button onClick={() => act({ t: 'band', band: 'facile' })}>Facile<small>1 à 3 points</small></button>
@@ -188,7 +201,7 @@ function Choice({ v }: { v: View }) {
         <button onClick={() => act({ t: 'band', band: 'difficile' })}>Difficile<small>4 ou 5 points</small></button></div></>}</>;
 }
 
-const About = ({ v }: { v: View }) => <>{THEMES[v.theme]?.name}, {BAND[v.band].toLowerCase()}, {pts(v.question!.points)}</>;
+const About = ({ v }: { v: View }) => <>{THEMES[v.theme]?.name}, {BAND[v.band].toLowerCase()}, {pts(v.question!.points)}{v.finale && ' (doublés)'}</>;
 
 /** Played while the question is open. The big card lands on the screen, then the ribbon stays. */
 function Joker({ v }: { v: View }) {
@@ -246,7 +259,7 @@ function Reveal({ v }: { v: View }) {
   useEffect(() => { if (a && how !== 'none') fx.play(how, banner.current, a.bonus > 0 || a.rare); }, []);
   const title = how === 'good' ? (a!.bonus ? 'Joker gagnant !' : a!.rare ? 'Trouvaille !' : 'Bien vu !') : a?.verdict === 'none' ? 'Pas de réponse' : 'Raté !';
   const more = how !== 'good' ? (a?.joker ? 'Le joker est perdu.' : '')
-    : [a!.rare && 'Personne d\'autre ne l\'avait.', a!.bonus > 0 && `Bonus du joker : +${a!.bonus}.`, a!.joker && !a!.bonus && 'Personne n\'a raté : pas de bonus.'].filter(Boolean).join(' ');
+    : [v.finale && 'Points doublés.', a!.rare && 'Personne d\'autre ne l\'avait.', a!.bonus > 0 && `Bonus du joker : +${a!.bonus}.`, a!.joker && !a!.bonus && 'Personne n\'a raté : pas de bonus.'].filter(Boolean).join(' ');
   const others = v.players.filter(p => p.answer && p.id !== me?.id);
   return <><Head v={v}><About v={v} /></Head>
     {a && <div class={`verdict ${how}`} role="status" ref={banner}>{how === 'good' ? <Tick /> : how === 'bad' ? <Cross /> : <Nothing />}
@@ -257,7 +270,7 @@ function Reveal({ v }: { v: View }) {
     {others.length > 0 && <ul class="answers">{others.map(p => { const o = p.answer!, right = o.verdict === 'ok'; return <li class={right ? 'right' : ''}>{right ? <Tick /> : o.verdict === 'none' ? <Nothing /> : <Cross />}<b>{p.name}</b>
       <span class={right ? '' : o.text ? 'miss' : 'hint'}>{o.text || 'rien'}</span><em class={o.gain > 0 ? 'up' : o.gain < 0 ? 'down' : ''}>{o.joker && <JokerIcon />}{signed(o.gain)}</em></li>; })}</ul>}
     <div class="row">
-      {!v.you?.watching && <button class="go" disabled={ready} onClick={() => act({ t: 'ready' })}>{ready ? 'On attend les autres' : v.round === v.options.rounds ? 'Voir le classement' : 'Manche suivante'}</button>}
+      {!v.you?.watching && <button class="go" disabled={ready} onClick={() => act({ t: 'ready' })}>{ready ? 'On attend les autres' : v.round === v.total ? 'Voir le classement' : !v.solo && v.round === v.total - 1 ? 'La dernière tournée' : 'Manche suivante'}</button>}
       {v.you?.canContest && <button class="quiet" onClick={() => act({ t: 'contest' })}>Contester</button>}
       {v.you?.contested && <span class="hint">On vote juste après.</span>}
       <button class="link" disabled={reported} onClick={() => { act({ t: 'report' }); setReported(true); }}>{reported ? 'Merci, c\'est noté' : 'Signaler la question'}</button>
@@ -265,7 +278,7 @@ function Reveal({ v }: { v: View }) {
 }
 
 function Final({ v }: { v: View }) {
-  const host = v.hostId === v.you?.id, me = v.players.findIndex(p => p.id === v.you?.id), max = v.options.rounds;
+  const host = v.hostId === v.you?.id, me = v.players.findIndex(p => p.id === v.you?.id), max = v.total;
   return <><h2>{v.solo ? `Terminé : ${pts(v.players[0]?.score ?? 0)}` : me === 0 ? 'Tu gagnes la partie !' : `${v.players[0]?.name} gagne la partie !`}</h2>
     <ol class="ranks">{v.players.map((p, i) => <li class={p.id === v.you?.id ? 'me' : ''}><b>{p.late ? '–' : rank(i)}</b><span>{p.name}{p.late && <small> arrivé en cours</small>}</span><small>{p.correct} sur {max}</small><em>{plain(p.score)}</em></li>)}</ol>
     <div class="row">{host || v.public ? <button class="go" onClick={() => act({ t: 'again' })}>{v.solo ? 'Rejouer' : 'Rejouer ensemble'}</button> : <Waiting>{v.players.find(p => p.id === v.hostId)?.name} peut relancer une partie.</Waiting>}
@@ -276,7 +289,7 @@ function Card({ v }: { v: View }) {
   if (v.you?.idle && v.phase !== 'final') return <Away />;
   switch (v.phase) {
     case 'lobby': return v.public ? <Hall v={v} /> : <Lobby v={v} />;
-    case 'theme': case 'band': return <Choice v={v} />;
+    case 'theme': case 'band': return v.finale ? <LastRound v={v} /> : <Choice v={v} />;
     case 'loading': return <Waiting>La question arrive.</Waiting>;
     case 'question': return <Ask key={v.question!.id} v={v} />;
     case 'vote': return <Vote v={v} />;
@@ -346,7 +359,7 @@ function App() {
   useEffect(() => { if (s.signin) { setNote('Ta connexion a expiré. Reconnecte-toi.'); setDialog({ kind: 'public' }); } }, [s.signin]);
   useEffect(() => { if (v) setDialog(null); }, [!!v]);
   useEffect(() => { scene.play(show); }, [show]);
-  useEffect(() => { paint(v); }, [v]);
+  useEffect(() => { paint(v); document.body.classList.toggle('last', !!v?.finale && v.phase !== 'final'); }, [v]);
   useEffect(() => { $('card').scrollTop = 0; }, [v?.phase, v?.round]);
   const close = () => { setDialog(null); setNote(''); if (s.link !== 'idle') leave(); clearError(); };
   const open = (d: Dialog) => {
