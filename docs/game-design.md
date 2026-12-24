@@ -173,6 +173,7 @@ Test page: `prototypes/bistrot/index.html`.
 | 2026-12-19 | Visual direction | Bistro, pre-rendered 3D in layers |
 | 2026-12-20 | Jokers | Replaced the ×2 wager: played during the question, with bonus points when opponents fail |
 | 2026-12-20 | Home page | Sign-in button and nickname always visible |
+| 2026-12-24 | Visual direction | *Tournée générale*, a sober bar at night, replaces the first bistro. Each player is a lamp and a glass, each theme a bottle that fills with mastery. Scenes in `art/tournee/`, not in the game yet |
 
 Chosen by Claude to get the first version online, easy to change:
 
