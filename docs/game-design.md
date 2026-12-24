@@ -37,7 +37,7 @@ In one lap, every player is round master once, so **everyone chooses equally oft
 tournée*, closes the game (§3b). Each round has these phases:
 
 ```
- ┌─ 0. SETUP (optional) ── theme and difficulty pick ......... ~10 s
+ ┌─ 0. SETUP (optional) ── theme and difficulty, one choice .. ~8 s
  ├─ 1. QUESTION ── everyone types, can edit until lock ........ 30 s (configurable 15–60)
  │     ends early when every player has locked in
  ├─ 2. VALIDATION ── auto-match, then peer votes on contested
@@ -129,11 +129,10 @@ These are modular and can each be turned on or off per room. The proposal is to 
 ### v1 *(decided)*
 | Twist | How it works | Why |
 |---|---|---|
-| **Le choix du thème** (*theme draft*) | Each round, the *maître de manche*, a role each player holds once per lap (§3b), picks one of 3 themes drawn at random. It's always on in public games. If the round master is AFK, a theme is picked at random after 8 s. | Gives agency and creates tactical play (pick a theme your rivals are weak in). |
-| **Le choix de la difficulté** (*difficulty pick*) | The same round master then picks **Facile / Moyen / Difficile**. The question is drawn from that band, and points follow the question's own difficulty (§4). **[OPEN]** Free choice, or must each band be used? | Lets players trade safety for points. The round master can push a hard question on a theme they master. |
-| **Le joker** | Played **while the question is open**, even after locking in an answer. If you are right, it pays by the **share of opponents who fail**: +2 for at least half, +4 for three quarters, +6 for all. Against a single opponent it pays +2. If you are wrong you only lose the joker. Two per player per game, and everyone sees who played one. | Rewards knowing what the others don't, and spotting it. |
+| **Le choix de la manche** (*theme draft* and *difficulty pick*) | Each round, the *maître de manche*, a role each player holds once per lap (§3b), makes **one choice among 9**: 3 themes drawn at random, each in **Facile / Moyen / Difficile**. One 15 s timer covers it. If it runs out, or 3 s after an absent round master's turn starts, one of the 9 is picked at random. It's always on in public games. Points follow the question's own difficulty (§4). | Gives agency and creates tactical play (pick a theme your rivals are weak in, or push a hard question on one you master), without slowing the game down. |
+| **Le joker** | Played **while the question is open**, even after locking in an answer. If you are right, it pays by the **share of opponents who fail**: +2 for at least half, +4 for three quarters, +6 for all. Against a single opponent it pays +2. If you are wrong you only lose the joker. Two per player per game, and the others only find out at the reveal. | Rewards knowing what the others don't, and spotting it. |
 
-The setup phase (§3, step 0) is therefore: round master sees 3 theme cards → picks one → picks a difficulty → everyone
+The setup phase (§3, step 0) is therefore: round master sees 3 themes × 3 difficulties → picks one → everyone
 sees "*Cinéma, difficile, 4 points*" with the question.
 
 ### Later
@@ -200,6 +199,8 @@ Test page: `prototypes/bistrot/index.html`.
 | 2026-12-24 | Joker bonus | Paid by the share of opponents who fail, no longer +2 for each |
 | 2026-12-24 | Jokers per game | Two each instead of three |
 | 2026-12-24 | Crowd bet | Dropped: too close to the joker |
+| 2026-12-24 | Round choice | Theme and difficulty merged into one choice among 9, on a single 15 s timer |
+| 2026-12-24 | Jokers | Hidden from the other players until the reveal |
 
 Chosen by Claude to get the first version online, easy to change:
 

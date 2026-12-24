@@ -138,7 +138,7 @@ function serve(ws: WebSocket, ip: string) {
       case 'start': case 'ready': case 'contest': case 'back': case 'again': case 'joker': e = { t: m.t, id }; break;
       case 'configure': e = { t: 'configure', id, options: m.options && typeof m.options === 'object' ? m.options : {} }; break;
       case 'theme': e = { t: 'theme', id, theme: str(m.theme, 20) }; break;
-      case 'band': e = { t: 'band', id, band: str(m.band, 20) as never }; break;
+      case 'choose': e = { t: 'choose', id, theme: str(m.theme, 20), band: str(m.band, 20) as never }; break;
       case 'draft': e = { t: 'draft', id, text: str(m.text, MAX_TEXT) }; break;
       case 'lock': e = { t: 'lock', id, text: str(m.text, MAX_TEXT) }; break;
       case 'vote': e = { t: 'vote', id, ballot: Number(m.ballot), yes: m.yes === true }; break;

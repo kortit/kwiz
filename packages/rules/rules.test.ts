@@ -35,7 +35,7 @@ class Table {
   /** Goes to the question. The players named here play a joker at once. */
   ask(...jokers: string[]) {
     const id = this.room.masterId;
-    this.do({ t: 'theme', id, theme: this.room.offered[0] }).do({ t: 'band', id, band: 'moyen' });
+    this.do({ t: 'choose', id, theme: this.room.offered[0], band: 'moyen' });
     expect(this.room.phase).toBe('question');
     for (const j of jokers) this.do({ t: 'joker', id: j });
     return this;
@@ -56,8 +56,8 @@ const start = (...n: string[]) => new Table(n).do({ t: 'start', id: n[0] });
 test('needs two players, and only the host starts', () => {
   expect(new Table(['a']).do({ t: 'start', id: 'a' }).room.phase).toBe('lobby');
   expect(new Table(['a', 'b']).do({ t: 'start', id: 'b' }).room.phase).toBe('lobby');
-  expect(start('a', 'b').room.phase).toBe('theme');
-  expect(new Table(['a'], true).do({ t: 'start', id: 'a' }).room.phase).toBe('theme');
+  expect(start('a', 'b').room.phase).toBe('choice');
+  expect(new Table(['a'], true).do({ t: 'start', id: 'a' }).room.phase).toBe('choice');
 });
 
 test('scoring: points, rare find, joker won and lost', () => {
@@ -95,14 +95,22 @@ test('a joker pays by the share of opponents who fail, and only if you are right
   expect(play(4, 'Rome', 3)).toMatchObject({ gain: 0, bonus: 0 });
 });
 
-test('a joker is played during the question, even after locking in, seen by all, and only once', () => {
+test('a joker is played during the question, even after locking in, hidden from the others until the reveal, and only once', () => {
   const t = start('a', 'b').do({ t: 'joker', id: 'a' });
   expect(t.room.players[0].jokers).toBe(0);
   t.ask().lock('a', 'Paris').do({ t: 'joker', id: 'a' }).do({ t: 'joker', id: 'a' });
-  expect(view(t.room, 'b', 0).players.map(p => p.joker)).toEqual([true, false]);
+  const seen = (id: string) => view(t.room, id, 0).players.map(p => p.joker);
+  expect([seen('a'), seen('b')]).toEqual([[true, false], [false, false]]);
   expect(view(t.room, 'a', 0).you).toMatchObject({ joker: true, jokersLeft: 1 });
   expect(t.lock('b', 'x').do({ t: 'joker', id: 'b' }).room.entries.b.joker).toBe(false);
   expect(t.gain('a')).toBe(5);
+  expect(seen('b')).toEqual([true, false]);
+});
+
+test('a joker stays hidden during the vote', () => {
+  const t = start('a', 'b').ask('a').lock('a', 'Parys').lock('b', 'x');
+  expect(t.room.phase).toBe('vote');
+  expect(view(t.room, 'b', 0).players.map(p => p.joker)).toEqual([false, false]);
 });
 
 test('someone who left is no prize, and a contest won takes the bonus back', () => {
@@ -122,10 +130,23 @@ test('no jokers alone, nor when the host turns them off', () => {
 test('only the round master picks, and it rotates', () => {
   const t = start('a', 'b');
   expect(t.room.masterId).toBe('a');
-  t.do({ t: 'theme', id: 'b', theme: t.room.offered[0] });
-  expect(t.room.phase).toBe('theme');
+  t.do({ t: 'choose', id: 'b', theme: t.room.offered[0], band: 'facile' });
+  expect(t.room.phase).toBe('choice');
   t.ask().lock('a', 'x').lock('b', 'y').late();
   expect(t.room.masterId).toBe('b');
+});
+
+test('theme and difficulty are one choice, on one timer', () => {
+  const t = start('a', 'b'), [, theme] = t.room.offered;
+  expect(t.room.offered.length).toBe(3);
+  expect(t.room.deadline).toBe(t.now + 15_000);
+  t.do({ t: 'choose', id: 'a', theme: 'inconnu', band: 'facile' }).do({ t: 'choose', id: 'a', theme, band: 'x' as never });
+  expect(t.room.phase).toBe('choice');
+  t.do({ t: 'choose', id: 'a', theme, band: 'difficile' });
+  expect(t.room).toMatchObject({ phase: 'question', theme, band: 'difficile' });
+  const slow = start('a', 'b'), offered = slow.room.offered;
+  expect(slow.late().room.phase).toBe('question');
+  expect(offered).toContain(slow.room.theme);
 });
 
 test('nothing secret is sent before the reveal', () => {
@@ -237,7 +258,7 @@ describe('laps: everyone chooses equally often', () => {
     const t = laps(2, 'a', 'b', 'c');
     expect(view(t.room, 'a', 0)).toMatchObject({ round: 1, total: 7 });
     expect(t.rounds(6)).toEqual(['a', 'b', 'c', 'a', 'b', 'c']);
-    expect(view(t.room, 'a', 0)).toMatchObject({ round: 7, total: 7, finale: true, phase: 'theme' });
+    expect(view(t.room, 'a', 0)).toMatchObject({ round: 7, total: 7, finale: true, phase: 'choice' });
   });
   test('someone away chooses later in the lap, or not at all', () => {
     const t = laps(1, 'a', 'b', 'c').ask().do({ t: 'offline', id: 'b' });
@@ -269,10 +290,10 @@ describe('laps: everyone chooses equally often', () => {
       t.do({ t: 'question', question: null });
     };
     none();
-    expect(t.room).toMatchObject({ masterId: 'a', round: 1, phase: 'theme' });
+    expect(t.room).toMatchObject({ masterId: 'a', round: 1, phase: 'choice' });
     expect(t.rounds(2)).toEqual(['a', 'b']);
     none();
-    expect(t.room).toMatchObject({ finale: true, round: 3, phase: 'theme' });
+    expect(t.room).toMatchObject({ finale: true, round: 3, phase: 'choice' });
   });
   test('alone: ten questions and no finale', () => {
     const t = new Table(['a'], true).do({ t: 'start', id: 'a' });
@@ -288,7 +309,7 @@ describe('la dernière tournée', () => {
     const t = finale(), [x, y] = t.room.offered;
     t.do({ t: 'theme', id: 'a', theme: x }).do({ t: 'theme', id: 'a', theme: y }).do({ t: 'theme', id: 'b', theme: x }).do({ t: 'theme', id: 'c', theme: 'nope' });
     expect(view(t.room, 'c', 0).tally).toEqual([1, 1, 0]);
-    expect(t.room.phase).toBe('theme');
+    expect(t.room.phase).toBe('choice');
     t.do({ t: 'theme', id: 'c', theme: y });
     expect(t.room).toMatchObject({ phase: 'question', theme: y, band: 'moyen' });
   });
@@ -328,7 +349,7 @@ describe('public tables', () => {
     t.now += 10_000;
     t.do({ t: 'join', id: 'd', name: 'd', key: 'k' });
     expect(t.room.deadline).toBe(t.now + 20_000);
-    expect(t.late().room.phase).toBe('theme');
+    expect(t.late().room.phase).toBe('choice');
   });
   test('start sooner when full, and wait again if players leave', () => {
     const t = open(...Array.from({ length: MAX_PLAYERS }, (_, i) => 'p' + i));
@@ -349,7 +370,7 @@ describe('public tables', () => {
     const t = open('a', 'b', 'c').late();
     const round = () => { t.ask(); for (const id of ['a', 'b']) t.do({ t: 'lock', id, text: 'Paris' }); t.late().late(); };
     // c may be round master: choosing counts as a sign of life, so let the clock choose.
-    const quiet = () => { if (t.room.masterId === 'c') { t.late().late(); for (const id of ['a', 'b']) t.do({ t: 'lock', id, text: 'Paris' }); t.late().late(); } else round(); };
+    const quiet = () => { if (t.room.masterId === 'c') { t.late(); for (const id of ['a', 'b']) t.do({ t: 'lock', id, text: 'Paris' }); t.late().late(); } else round(); };
     quiet(); quiet();
     expect(view(t.room, 'c', t.now).you).toMatchObject({ idle: true, watching: true });
     t.ask().do({ t: 'lock', id: 'a', text: 'Paris' }).do({ t: 'lock', id: 'b', text: 'Paris' });

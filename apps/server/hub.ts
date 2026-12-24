@@ -36,7 +36,8 @@ export class Hub {
         if (!room.due) Object.assign(room, { laps: 1, lap: 1, due: [], finale: false, picks: {}, options: { ...room.options, laps: 0 } });
         // The server restarted or the room was forgotten: nobody is connected yet.
         for (const x of room.players) { x.connected = false; x.offAt = Date.now(); }
-        if (room.phase === 'loading' || room.phase as string === 'joker') { room.phase = 'band'; room.deadline = Date.now(); }
+        // Rooms saved by an earlier version may be in a phase that no longer exists.
+        if (['loading', 'joker', 'theme', 'band'].includes(room.phase)) { room.phase = 'choice'; room.deadline = Date.now(); }
         return this.rooms.get(code) ?? this.open(room);
       }).finally(() => this.loading.delete(code));
       this.loading.set(code, p);
