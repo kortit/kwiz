@@ -128,10 +128,10 @@ function Lobby({ v }: { v: View }) {
   return <>
     <div class="invite"><div><small>Code de la table</small><strong>{v.code}</strong></div><button class="quiet" onClick={share}>{copied ? 'Lien copié' : 'Inviter'}</button></div>
     <ul class="people">{v.players.map(p => <li class={p.connected ? '' : 'off'}>{p.name}{p.id === v.hostId && <small> hôte</small>}{p.id === v.you?.id && <small> toi</small>}</li>)}</ul>
-    <details open={wide.matches}><summary>Réglages : {o.rounds} tournées, {o.seconds} s{o.themes.length < Object.keys(THEMES).length ? `, ${o.themes.length} thèmes` : ''}</summary>
+    <details open={wide.matches}><summary>Réglages : {o.rounds} manches, {o.seconds} s{o.themes.length < Object.keys(THEMES).length ? `, ${o.themes.length} thèmes` : ''}</summary>
       {!host && <p class="hint">Seul l'hôte peut les changer.</p>}
       <div class="options">
-        <label>Tournées{pick('rounds', [3, 5, 10, 15, 20], '')}</label>
+        <label>Manches{pick('rounds', [3, 5, 10, 15, 20], '')}</label>
         <label>Temps par question{pick('seconds', [15, 20, 30, 45, 60], 's')}</label>
         <label>Réponses presque justes<select disabled={!host} value={o.mode} onChange={e => act({ t: 'configure', options: { mode: e.currentTarget.value as Mode } })}>
           <option value="vote">Les joueurs votent</option><option value="arbitre">L'hôte décide</option><option value="auto">Automatique</option></select></label>
@@ -148,10 +148,10 @@ function Lobby({ v }: { v: View }) {
 function Choice({ v }: { v: View }) {
   const mine = v.masterId === v.you?.id, who = v.players.find(p => p.id === v.masterId)?.name ?? '';
   const theme = THEMES[v.theme]?.name;
-  if (!mine) return <><Head v={v}>Tournée {v.round} sur {v.options.rounds}</Head>
+  if (!mine) return <><Head v={v}>Manche {v.round} sur {v.options.rounds}</Head>
     {v.phase === 'theme' ? <><Waiting>{who} choisit le thème.</Waiting><p class="offers">{v.offered.map(t => <span>{THEMES[t].name}</span>)}</p></>
       : <Waiting>{who} a choisi <b>{theme}</b>, et décide de la difficulté.</Waiting>}</>;
-  return <><Head v={v}>Tournée {v.round} sur {v.options.rounds}</Head>
+  return <><Head v={v}>Manche {v.round} sur {v.options.rounds}</Head>
     {v.phase === 'theme' ? <><h2>Choisis le thème</h2><div class="picks">{v.offered.map(t => <button onClick={() => act({ t: 'theme', theme: t })}>{THEMES[t].name}</button>)}</div></>
       : <><h2>{theme}, quelle difficulté ?</h2><div class="picks">
         <button onClick={() => act({ t: 'band', band: 'facile' })}>Facile<small>1 à 3 points</small></button>
@@ -159,7 +159,7 @@ function Choice({ v }: { v: View }) {
         <button onClick={() => act({ t: 'band', band: 'difficile' })}>Difficile<small>4 ou 5 points</small></button></div></>}</>;
 }
 
-const About = ({ v }: { v: View }) => <><span class="long">Tournée {v.round} sur {v.options.rounds}, </span>{THEMES[v.theme]?.name}, {BAND[v.band].toLowerCase()}, {pts(v.question!.points)}</>;
+const About = ({ v }: { v: View }) => <><span class="long">Manche {v.round} sur {v.options.rounds}, </span>{THEMES[v.theme]?.name}, {BAND[v.band].toLowerCase()}, {pts(v.question!.points)}</>;
 
 /** Played while the question is open. The big card lands on the screen, then the ribbon stays. */
 function Joker({ v }: { v: View }) {
@@ -192,7 +192,7 @@ function Ask({ v }: { v: View }) {
   const wait = v.players.filter(p => p.connected && !p.watching && !p.locked).map(p => p.name);
   return <><Head v={v} bar={v.options.seconds}><About v={v} /></Head>
     <h2>{tidy(v.question!.text)}</h2>
-    {you.watching ? <Waiting>Tu joues à partir de la prochaine tournée.</Waiting> : you.locked
+    {you.watching ? <Waiting>Tu joues à partir de la prochaine manche.</Waiting> : you.locked
       ? <><p class="mine">{you.text || 'Pas de réponse'}</p>{wait.length > 0 && <Waiting>On attend {wait.length > 3 ? `${wait.length} joueurs` : wait.join(', ')}.</Waiting>}</>
       : <form onSubmit={lock}>
         <div class="reply"><label class="sr" for="rep">Ta réponse</label>
@@ -228,7 +228,7 @@ function Reveal({ v }: { v: View }) {
     {others.length > 0 && <ul class="answers">{others.map(p => { const o = p.answer!, right = o.verdict === 'ok'; return <li class={right ? 'right' : ''}>{right ? <Tick /> : o.verdict === 'none' ? <Nothing /> : <Cross />}<b>{p.name}</b>
       <span class={right ? '' : o.text ? 'miss' : 'hint'}>{o.text || 'rien'}</span><em class={o.gain > 0 ? 'up' : o.gain < 0 ? 'down' : ''}>{o.joker && <JokerIcon />}{signed(o.gain)}</em></li>; })}</ul>}
     <div class="row">
-      {!v.you?.watching && <button class="go" disabled={ready} onClick={() => act({ t: 'ready' })}>{ready ? 'On attend les autres' : v.round === v.options.rounds ? 'Voir le classement' : 'Tournée suivante'}</button>}
+      {!v.you?.watching && <button class="go" disabled={ready} onClick={() => act({ t: 'ready' })}>{ready ? 'On attend les autres' : v.round === v.options.rounds ? 'Voir le classement' : 'Manche suivante'}</button>}
       {v.you?.canContest && <button class="quiet" onClick={() => act({ t: 'contest' })}>Contester</button>}
       {v.you?.contested && <span class="hint">On vote juste après.</span>}
       <button class="link" disabled={reported} onClick={() => { act({ t: 'report' }); setReported(true); }}>{reported ? 'Merci, c\'est noté' : 'Signaler la question'}</button>

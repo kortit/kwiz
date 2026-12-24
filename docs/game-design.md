@@ -32,7 +32,7 @@ Consequences:
 
 ## 3. Core loop
 
-A **game** (*partie*) is a sequence of **rounds** (*tournées*), typically 10. Each round has these phases:
+A **game** (*partie*) is a sequence of **rounds** (*manches*), typically 10. Each round has these phases:
 
 ```
  ┌─ 0. SETUP (optional) ── theme and difficulty pick ......... ~10 s
@@ -154,7 +154,6 @@ the only accent. There are no mascots and no day version.
 - **A lamp is a player.** Each player has a hanging lamp and a glass on the counter. A right answer keeps the lamp
   on and the glass full. A wrong or missing answer switches it off and empties the glass. Words always say the same
   thing next to it, and counts are worded "bonnes réponses", never "lampes".
-- **Rounds are "tournées"** in the interface.
 - **Pieces, not scenes.** `art/tournee/pieces.py` renders the wall, the counter, the lamps and the glasses as separate
   pictures, and `art/tournee/build.sh` writes them for the site. The page places them for 1 to 12 players, so every
   screen size shares them.
