@@ -32,10 +32,12 @@ Consequences:
 
 ## 3. Core loop
 
-A **game** (*partie*) is a sequence of **rounds** (*manches*), typically 10. Each round has these phases:
+A **game** (*partie*) is a sequence of **rounds** (*manches*), about 10, grouped in **laps** (*tournées*).
+In one lap, every player is round master once, so **everyone chooses equally often**. A last round, *la dernière
+tournée*, closes the game (§3b). Each round has these phases:
 
 ```
- ┌─ 0. SETUP (optional) ── theme and difficulty pick ......... ~10 s
+ ┌─ 0. SETUP (optional) ── theme and difficulty, one choice .. ~8 s
  ├─ 1. QUESTION ── everyone types, can edit until lock ........ 30 s (configurable 15–60)
  │     ends early when every player has locked in
  ├─ 2. VALIDATION ── auto-match, then peer votes on contested
@@ -47,6 +49,28 @@ A **game** (*partie*) is a sequence of **rounds** (*manches*), typically 10. Eac
 
 That is about 45–60 s per round, so **a 10-round game lasts roughly 10 minutes**.
 No speed bonus: locking in early only speeds the game up for everyone.
+
+### 3b. Laps and la dernière tournée *(decided)*
+
+By default the size of the table sets the number of laps. The host can choose 1 to 5 instead.
+
+| Players | Laps | Rounds, with the finale |
+|---|---|---|
+| 2 | 5 | 11 |
+| 3 | 3 | 10 |
+| 4 | 2 | 9 |
+| 5 | 2 | 11 |
+| 6 | 2 | 13 |
+| 7 to 12 | 1 | 8 to 13 |
+
+- Someone who **leaves** takes their remaining turns with them, and the game gets shorter.
+- Someone **away** is passed over. They choose later in the lap if they come back, otherwise the turn is lost.
+- Someone who **joins late** gets a turn in each lap that starts after they arrive.
+
+**La dernière tournée** is always the last round. A bell announces it and the lights dim.
+- **The whole table votes** among 3 themes, so nobody gets an extra choice. A tie is drawn at random. The difficulty is *Moyen*.
+- **The question's points count double**, *Trouvaille* included. The joker bonus does not double.
+- Solo practice has no finale: it stays at ten questions.
 
 ## 4. Scoring
 
@@ -83,7 +107,7 @@ The base improves the more people play.
 
 ### Private rooms (*Salons privés*)
 - A host creates a room and gets a short code and a link (`<site>/#BX7K`). Friends join from any device.
-- The host configures: number of rounds, timer, themes (whitelist), difficulty, validation mode, which twists are on.
+- The host configures: number of laps, timer, themes (whitelist), difficulty, validation mode, which twists are on.
 - The game starts when the host presses start (minimum 2 players).
 
 ### Public play (*Partie publique*): a single queue *(decided)*
@@ -105,16 +129,13 @@ These are modular and can each be turned on or off per room. The proposal is to 
 ### v1 *(decided)*
 | Twist | How it works | Why |
 |---|---|---|
-| **Le choix du thème** (*theme draft*) | Each round, a rotating *maître de manche* picks one of 3 themes drawn at random. It's always on in public games. If the round master is AFK, a theme is picked at random after 8 s. | Gives agency and creates tactical play (pick a theme your rivals are weak in). |
-| **Le choix de la difficulté** (*difficulty pick*) | The same round master then picks **Facile / Moyen / Difficile**. The question is drawn from that band, and points follow the question's own difficulty (§4). **[OPEN]** Free choice, or must each band be used? | Lets players trade safety for points. The round master can push a hard question on a theme they master. |
-| **Le joker** | Played **while the question is open**, even after locking in an answer. If you are right, you earn **+2 for each opponent who fails**, up to +6. If you are wrong you only lose the joker. Three per player per game, and everyone sees who played one. | Rewards knowing what the others don't, and spotting it. |
+| **Le choix de la manche** (*theme draft* and *difficulty pick*) | Each round, the *maître de manche*, a role each player holds once per lap (§3b), makes **one choice among 9**: 3 themes drawn at random, each in **Facile / Moyen / Difficile**. One 15 s timer covers it. If it runs out, or 3 s after an absent round master's turn starts, one of the 9 is picked at random. It's always on in public games. Points follow the question's own difficulty (§4). | Gives agency and creates tactical play (pick a theme your rivals are weak in, or push a hard question on one you master), without slowing the game down. |
+| **Le joker** | Played **while the question is open**, even after locking in an answer. If you are right, it pays by the **share of opponents who fail**: +2 for at least half, +4 for three quarters, +6 for all. Against a single opponent it pays +2. If you are wrong you only lose the joker. Two per player per game, and the others only find out at the reveal. | Rewards knowing what the others don't, and spotting it. |
 
-The setup phase (§3, step 0) is therefore: round master sees 3 theme cards → picks one → picks a difficulty → everyone
+The setup phase (§3, step 0) is therefore: round master sees 3 themes × 3 difficulties → picks one → everyone
 sees "*Cinéma, difficile, 4 points*" with the question.
 
 ### Later
-- **Le pari** (*crowd bet*): before the question appears (only its theme and difficulty are shown), bet on **how many
-  players will get it right**: *Personne / Minorité / Majorité / Tous*. A correct guess gives +1.
 - **More jokers**, once per game: *Indice* (shows the first letter and the answer length, points halved), *Défi* (forces a harder
   question on one target player), *Bouclier* (the next joker isn't used up if you are wrong).
 - **Duel**: the two players with the closest scores get a head-to-head question in the final round.
@@ -175,20 +196,27 @@ The first look, a daytime bistro with customers, stays in `art/bistrot` and `pro
 | 2026-12-19 | Visual direction | Bistro, pre-rendered 3D in layers |
 | 2026-12-20 | Jokers | Replaced the ×2 wager: played during the question, with bonus points when opponents fail |
 | 2026-12-20 | Home page | Sign-in button and nickname always visible |
-| 2026-12-24 | Visual direction | A sober bar at night, replaces the first bistro. Each player is a lamp and a glass, each theme a bottle that fills with mastery. Scenes in `art/tournee/`, not in the game yet |
+| 2026-12-24 | Visual direction | A sober bar at night, replaces the first bistro. Each player is a lamp and a glass, each theme a bottle that fills with mastery. Scenes in `art/tournee/` |
 | 2026-12-24 | Name | **Lampo**, a flash in Italian, with a lamp in it: a player's lamp stays lit when they are right. "Kwiz" was a draft name; it only remains in Azure resources, browser storage keys and the repository, which players never see |
+| 2026-12-24 | Theme choice | Counted in laps, so everyone chooses equally often |
+| 2026-12-24 | Finale | *La dernière tournée*: the table votes for the theme, points count double |
+| 2026-12-24 | Joker bonus | Paid by the share of opponents who fail, no longer +2 for each |
+| 2026-12-24 | Jokers per game | Two each instead of three |
+| 2026-12-24 | Crowd bet | Dropped: too close to the joker |
+| 2026-12-24 | Round choice | Theme and difficulty merged into one choice among 9, on a single 15 s timer |
+| 2026-12-24 | Jokers | Hidden from the other players until the reveal |
 
 Chosen by Claude to get the first version online, easy to change:
 
 | Topic | Choice |
 |---|---|
-| Defaults | 10 rounds, 30 s, auto-matching then votes. The host can change them |
+| Defaults | Laps set by the table size, 30 s, auto-matching then votes. The host can change them |
 | Difficulty pick | Free choice every time |
-| Joker | You must be right yourself to get the bonus. +2 per opponent, +6 at most. No answer counts as failing, but not for someone who left or lost their connection. A won contest takes the bonus back. No jokers in solo practice |
+| Joker | You must be right yourself to get the bonus. Paid by share, so it is worth the same at any table size. No answer counts as failing, but not for someone who left or lost their connection. A won contest takes the bonus back. No jokers in solo practice |
 | Nickname | Asked once, then kept on the device, and on the account for signed-in players |
-| More than 4 players | Three opponents at the bar, changing each round. Everyone is in the score strip and the answer list |
+| More than 4 players | Everyone has a lamp and a glass on a computer. Phones switch to the score strip and the answer list |
 | Solo practice | Added: ten questions alone, to try the game without friends |
-| Public queue | Built. Everyone gets the same settings: 10 rounds, 30 s, vote, jokers. A silent player is skipped after 2 missed questions, and the game ends if only one player is left |
+| Public queue | Built. Everyone gets the same settings: laps set by the table size, 30 s, vote, jokers. A silent player is skipped after 2 missed questions, and the game ends if only one player is left |
 
 Still open:
 1. The licence of the original question base, before sharing the game widely.

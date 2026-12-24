@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { apply, MAX_PLAYERS, newRoom, pointsFor, ranking, view, type Event, type Question, type Room } from './game.ts';
+import { apply, jokerBonus, lapsFor, MAX_PLAYERS, newRoom, pointsFor, ranking, view, type Event, type Question, type Room } from './game.ts';
 import { match, normalize } from './match.ts';
 import { THEMES, themesOf } from './themes.ts';
 
@@ -35,10 +35,16 @@ class Table {
   /** Goes to the question. The players named here play a joker at once. */
   ask(...jokers: string[]) {
     const id = this.room.masterId;
-    this.do({ t: 'theme', id, theme: this.room.offered[0] }).do({ t: 'band', id, band: 'moyen' });
+    this.do({ t: 'choose', id, theme: this.room.offered[0], band: 'moyen' });
     expect(this.room.phase).toBe('question');
     for (const j of jokers) this.do({ t: 'joker', id: j });
     return this;
+  }
+  /** Plays whole rounds, each master choosing in turn, and says who they were. */
+  rounds(n: number) {
+    const masters: string[] = [];
+    for (let i = 0; i < n; i++) { masters.push(this.room.masterId); this.ask(); for (const p of this.room.players) this.lock(p.id, 'x'); this.late(); }
+    return masters;
   }
   lock(id: string, text: string) { return this.do({ t: 'lock', id, text }); }
   vote(id: string, ballot: number, yes: boolean) { return this.do({ t: 'vote', id, ballot, yes }); }
@@ -50,49 +56,61 @@ const start = (...n: string[]) => new Table(n).do({ t: 'start', id: n[0] });
 test('needs two players, and only the host starts', () => {
   expect(new Table(['a']).do({ t: 'start', id: 'a' }).room.phase).toBe('lobby');
   expect(new Table(['a', 'b']).do({ t: 'start', id: 'b' }).room.phase).toBe('lobby');
-  expect(start('a', 'b').room.phase).toBe('theme');
-  expect(new Table(['a'], true).do({ t: 'start', id: 'a' }).room.phase).toBe('theme');
+  expect(start('a', 'b').room.phase).toBe('choice');
+  expect(new Table(['a'], true).do({ t: 'start', id: 'a' }).room.phase).toBe('choice');
 });
 
 test('scoring: points, rare find, joker won and lost', () => {
   const t = start('a', 'b', 'c').ask('a', 'b').lock('a', 'paris').lock('b', 'Rome').lock('c', '');
   expect(t.room.phase).toBe('reveal');
-  expect(['a', 'b', 'c'].map(x => t.gain(x))).toEqual([8, 0, 0]);
-  expect(view(t.room, 'a', 0).players.map(p => p.score)).toEqual([8, 0, 0]);
+  expect(['a', 'b', 'c'].map(x => t.gain(x))).toEqual([10, 0, 0]);
+  expect(view(t.room, 'a', 0).players.map(p => p.score)).toEqual([10, 0, 0]);
   t.late();
-  expect(t.room.players.map(p => p.score)).toEqual([8, 0, 0]);
+  expect(t.room.players.map(p => p.score)).toEqual([10, 0, 0]);
   expect(t.room.round).toBe(2);
 });
 
-test('no rare find with two players, and at most three jokers', () => {
+test('no rare find with two players, and at most two jokers', () => {
   const t = start('a', 'b');
   for (let i = 0; i < 4; i++) {
     t.ask('a').lock('a', 'Paris').lock('b', 'Rome');
-    expect(t.gain('a')).toBe(i < 3 ? 5 : 3);
+    expect(t.gain('a')).toBe(i < 2 ? 5 : 3);
     t.late();
   }
 });
 
-test('a joker pays for each opponent who fails, up to a limit, and only if you are right', () => {
+test('a joker pays by the share of opponents who fail, and only if you are right', () => {
   const play = (n: number, mine: string, failing: number) => {
     const ids = Array.from({ length: n }, (_, i) => 'p' + i), t = start(...ids).ask('p0');
     ids.forEach((id, i) => t.lock(id, i === 0 ? mine : i <= failing ? (i % 2 ? 'Rome' : '') : 'Paris'));
     return t.room.entries.p0;
   };
-  expect(play(4, 'Paris', 2)).toMatchObject({ gain: 7, bonus: 4 });
+  expect([0, 1, 2, 3, 4].map(n => jokerBonus(n, 4))).toEqual([0, 0, 2, 4, 6]);
+  expect([5, 6, 8, 9, 10, 11].map(n => jokerBonus(n, 11))).toEqual([0, 2, 2, 4, 4, 6]);
+  expect([jokerBonus(0, 1), jokerBonus(1, 1), jokerBonus(1, 2), jokerBonus(2, 2), jokerBonus(0, 0)]).toEqual([0, 2, 2, 6, 0]);
+  expect(play(4, 'Paris', 2)).toMatchObject({ gain: 5, bonus: 2 });
+  expect(play(4, 'Paris', 1)).toMatchObject({ gain: 3, bonus: 0 });
   expect(play(4, 'Paris', 0)).toMatchObject({ gain: 3, bonus: 0 });
   expect(play(6, 'Paris', 5)).toMatchObject({ gain: 10, bonus: 6, rare: true });
   expect(play(4, 'Rome', 3)).toMatchObject({ gain: 0, bonus: 0 });
 });
 
-test('a joker is played during the question, even after locking in, seen by all, and only once', () => {
+test('a joker is played during the question, even after locking in, hidden from the others until the reveal, and only once', () => {
   const t = start('a', 'b').do({ t: 'joker', id: 'a' });
   expect(t.room.players[0].jokers).toBe(0);
   t.ask().lock('a', 'Paris').do({ t: 'joker', id: 'a' }).do({ t: 'joker', id: 'a' });
-  expect(view(t.room, 'b', 0).players.map(p => p.joker)).toEqual([true, false]);
-  expect(view(t.room, 'a', 0).you).toMatchObject({ joker: true, jokersLeft: 2 });
+  const seen = (id: string) => view(t.room, id, 0).players.map(p => p.joker);
+  expect([seen('a'), seen('b')]).toEqual([[true, false], [false, false]]);
+  expect(view(t.room, 'a', 0).you).toMatchObject({ joker: true, jokersLeft: 1 });
   expect(t.lock('b', 'x').do({ t: 'joker', id: 'b' }).room.entries.b.joker).toBe(false);
   expect(t.gain('a')).toBe(5);
+  expect(seen('b')).toEqual([true, false]);
+});
+
+test('a joker stays hidden during the vote', () => {
+  const t = start('a', 'b').ask('a').lock('a', 'Parys').lock('b', 'x');
+  expect(t.room.phase).toBe('vote');
+  expect(view(t.room, 'b', 0).players.map(p => p.joker)).toEqual([false, false]);
 });
 
 test('someone who left is no prize, and a contest won takes the bonus back', () => {
@@ -112,10 +130,23 @@ test('no jokers alone, nor when the host turns them off', () => {
 test('only the round master picks, and it rotates', () => {
   const t = start('a', 'b');
   expect(t.room.masterId).toBe('a');
-  t.do({ t: 'theme', id: 'b', theme: t.room.offered[0] });
-  expect(t.room.phase).toBe('theme');
+  t.do({ t: 'choose', id: 'b', theme: t.room.offered[0], band: 'facile' });
+  expect(t.room.phase).toBe('choice');
   t.ask().lock('a', 'x').lock('b', 'y').late();
   expect(t.room.masterId).toBe('b');
+});
+
+test('theme and difficulty are one choice, on one timer', () => {
+  const t = start('a', 'b'), [, theme] = t.room.offered;
+  expect(t.room.offered.length).toBe(3);
+  expect(t.room.deadline).toBe(t.now + 15_000);
+  t.do({ t: 'choose', id: 'a', theme: 'inconnu', band: 'facile' }).do({ t: 'choose', id: 'a', theme, band: 'x' as never });
+  expect(t.room.phase).toBe('choice');
+  t.do({ t: 'choose', id: 'a', theme, band: 'difficile' });
+  expect(t.room).toMatchObject({ phase: 'question', theme, band: 'difficile' });
+  const slow = start('a', 'b'), offered = slow.room.offered;
+  expect(slow.late().room.phase).toBe('question');
+  expect(offered).toContain(slow.room.theme);
 });
 
 test('nothing secret is sent before the reveal', () => {
@@ -212,14 +243,97 @@ test('everyone may leave at any point without breaking the room', () => {
 test('a full game with nobody acting still ends, then restarts', () => {
   const t = start('a', 'b');
   for (let i = 0; t.room.phase !== 'final' && i < 200; i++) t.late();
-  expect(t.room.round).toBe(10);
-  expect(new Set(t.room.used).size).toBe(10);
+  expect(t.room.round).toBe(11);
+  expect(new Set(t.room.used).size).toBe(11);
   expect(t.do({ t: 'again', id: 'a' }).room.phase).toBe('lobby');
 });
 
+describe('laps: everyone chooses equally often', () => {
+  const laps = (n: number, ...names: string[]) => new Table(names).do({ t: 'configure', id: 'a', options: { laps: n } }).do({ t: 'start', id: 'a' });
+  test('the size of the table sets the length', () => {
+    expect([1, 2, 3, 4, 5, 6, 7, 12].map(lapsFor)).toEqual([5, 5, 3, 2, 2, 2, 1, 1]);
+    expect(view(new Table(['a', 'b', 'c', 'd']).room, 'a', 0).total).toBe(9);
+  });
+  test('two laps of three, then the finale, then the end', () => {
+    const t = laps(2, 'a', 'b', 'c');
+    expect(view(t.room, 'a', 0)).toMatchObject({ round: 1, total: 7 });
+    expect(t.rounds(6)).toEqual(['a', 'b', 'c', 'a', 'b', 'c']);
+    expect(view(t.room, 'a', 0)).toMatchObject({ round: 7, total: 7, finale: true, phase: 'choice' });
+  });
+  test('someone away chooses later in the lap, or not at all', () => {
+    const t = laps(1, 'a', 'b', 'c').ask().do({ t: 'offline', id: 'b' });
+    t.now += 9000;
+    t.lock('a', 'x').lock('c', 'x').late();
+    expect(t.room.masterId).toBe('c');
+    const back = structuredClone(t.room);
+    t.ask().lock('a', 'x').lock('c', 'x').late();
+    expect(t.room.finale).toBe(true);
+    t.room = back;
+    t.do({ t: 'online', id: 'b' });
+    expect(t.rounds(1)).toEqual(['c']);
+    expect(t.room.masterId).toBe('b');
+  });
+  test('someone who leaves takes their turns away', () => {
+    const t = laps(2, 'a', 'b', 'c').do({ t: 'leave', id: 'c' });
+    expect(view(t.room, 'a', 0).total).toBe(5);
+    expect(t.rounds(4)).toEqual(['a', 'b', 'a', 'b']);
+    expect(t.room.finale).toBe(true);
+  });
+  test('a latecomer chooses from the next lap on', () => {
+    const t = laps(2, 'a', 'b').do({ t: 'join', id: 'z', name: 'z', key: 'k' });
+    expect(t.rounds(5)).toEqual(['a', 'b', 'a', 'b', 'z']);
+    expect(t.room.finale).toBe(true);
+  });
+  test('a round without a question is given back, finale included', () => {
+    const t = laps(1, 'a', 'b'), none = () => {
+      t.room.phase = 'loading';
+      t.do({ t: 'question', question: null });
+    };
+    none();
+    expect(t.room).toMatchObject({ masterId: 'a', round: 1, phase: 'choice' });
+    expect(t.rounds(2)).toEqual(['a', 'b']);
+    none();
+    expect(t.room).toMatchObject({ finale: true, round: 3, phase: 'choice' });
+  });
+  test('alone: ten questions and no finale', () => {
+    const t = new Table(['a'], true).do({ t: 'start', id: 'a' });
+    expect(view(t.room, 'a', 0).total).toBe(10);
+    t.rounds(10);
+    expect(t.room).toMatchObject({ phase: 'final', round: 10 });
+  });
+});
+
+describe('la dernière tournée', () => {
+  const finale = () => { const t = new Table(['a', 'b', 'c']).do({ t: 'configure', id: 'a', options: { laps: 1 } }).do({ t: 'start', id: 'a' }); t.rounds(3); return t; };
+  test('the table votes, the most votes win, and the question is moyen', () => {
+    const t = finale(), [x, y] = t.room.offered;
+    t.do({ t: 'theme', id: 'a', theme: x }).do({ t: 'theme', id: 'a', theme: y }).do({ t: 'theme', id: 'b', theme: x }).do({ t: 'theme', id: 'c', theme: 'nope' });
+    expect(view(t.room, 'c', 0).tally).toEqual([1, 1, 0]);
+    expect(t.room.phase).toBe('choice');
+    t.do({ t: 'theme', id: 'c', theme: y });
+    expect(t.room).toMatchObject({ phase: 'question', theme: y, band: 'moyen' });
+  });
+  test('a tie is drawn among the leaders, and silence still gives a theme', () => {
+    const t = finale(), [x, y] = t.room.offered;
+    t.do({ t: 'theme', id: 'a', theme: x }).do({ t: 'theme', id: 'b', theme: y }).late();
+    expect([x, y]).toContain(t.room.theme);
+    const quiet = finale(), offered = [...quiet.room.offered];
+    expect(offered).toContain(quiet.late().room.theme);
+    expect(quiet.room.band).toBe('moyen');
+  });
+  test('points and the rare find double, the joker bonus does not', () => {
+    const t = finale().late().do({ t: 'joker', id: 'a' });
+    expect(view(t.room, 'a', 0).question!.points).toBe(6);
+    t.lock('a', 'Paris').lock('b', 'x').lock('c', 'x');
+    expect(t.room.entries.a).toMatchObject({ gain: 14, bonus: 6, rare: true });
+    expect(t.late().room).toMatchObject({ phase: 'final', round: 4 });
+    expect(t.room.players[0].score).toBe(14);
+  });
+});
+
 test('bad settings are refused', () => {
-  const t = new Table(['a', 'b']).do({ t: 'configure', id: 'a', options: { rounds: 999, seconds: NaN, themes: ['sport', '__proto__'], mode: 'x' as never } });
-  expect(t.room.options).toMatchObject({ rounds: 20, seconds: 30, mode: 'vote' });
+  const t = new Table(['a', 'b']).do({ t: 'configure', id: 'a', options: { laps: 999, seconds: NaN, themes: ['sport', '__proto__'], mode: 'x' as never } });
+  expect(t.room.options).toMatchObject({ laps: 5, seconds: 30, mode: 'vote' });
   expect(t.room.options.themes.length).toBe(Object.keys(THEMES).length);
 });
 
@@ -235,7 +349,7 @@ describe('public tables', () => {
     t.now += 10_000;
     t.do({ t: 'join', id: 'd', name: 'd', key: 'k' });
     expect(t.room.deadline).toBe(t.now + 20_000);
-    expect(t.late().room.phase).toBe('theme');
+    expect(t.late().room.phase).toBe('choice');
   });
   test('start sooner when full, and wait again if players leave', () => {
     const t = open(...Array.from({ length: MAX_PLAYERS }, (_, i) => 'p' + i));
@@ -244,8 +358,8 @@ describe('public tables', () => {
     expect(t.room.deadline).toBe(0);
   });
   test('nobody changes the settings', () => {
-    const t = open('a', 'b', 'c').do({ t: 'configure', id: 'a', options: { rounds: 3 } });
-    expect(t.room.options.rounds).toBe(10);
+    const t = open('a', 'b', 'c').do({ t: 'configure', id: 'a', options: { laps: 3 } });
+    expect(t.room.options.laps).toBe(0);
   });
   test('a lost player leaves the waiting table after a minute', () => {
     const t = open('a', 'b').do({ t: 'offline', id: 'b' });
@@ -256,7 +370,7 @@ describe('public tables', () => {
     const t = open('a', 'b', 'c').late();
     const round = () => { t.ask(); for (const id of ['a', 'b']) t.do({ t: 'lock', id, text: 'Paris' }); t.late().late(); };
     // c may be round master: choosing counts as a sign of life, so let the clock choose.
-    const quiet = () => { if (t.room.masterId === 'c') { t.late().late(); for (const id of ['a', 'b']) t.do({ t: 'lock', id, text: 'Paris' }); t.late().late(); } else round(); };
+    const quiet = () => { if (t.room.masterId === 'c') { t.late(); for (const id of ['a', 'b']) t.do({ t: 'lock', id, text: 'Paris' }); t.late().late(); } else round(); };
     quiet(); quiet();
     expect(view(t.room, 'c', t.now).you).toMatchObject({ idle: true, watching: true });
     t.ask().do({ t: 'lock', id: 'a', text: 'Paris' }).do({ t: 'lock', id: 'b', text: 'Paris' });

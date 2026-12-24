@@ -26,7 +26,7 @@ function says(v: View, p: Player, i: number): { line: ComponentChildren; cls?: s
   if (p.watching) return { line: 'regarde', cls: 'soft' };
   switch (v.phase) {
     case 'lobby': return { line: !v.public && p.id === v.hostId ? 'hôte' : '', cls: 'soft' };
-    case 'theme': case 'band': return { line: p.id === v.masterId ? 'choisit…' : '', cls: 'soft', note: total };
+    case 'choice': return { line: v.finale ? (p.locked ? 'a voté' : 'vote…') : p.id === v.masterId ? 'choisit…' : '', cls: 'soft', note: total };
     case 'question': return { line: p.locked ? 'prêt' : 'écrit…', cls: p.locked ? '' : 'soft', note: total };
     case 'reveal': return a ? { line: a.text || 'rien', cls: a.verdict === 'ok' ? 'right' : a.text ? 'miss' : 'soft', note: <>{a.gain !== 0 && <b>{a.gain > 0 ? `+${a.gain}, ` : `−${-a.gain}, `}</b>}{total}</> } : { line: '', note: total };
     default: return { line: '', note: total };

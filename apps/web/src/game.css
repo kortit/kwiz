@@ -152,9 +152,16 @@ legend{margin-bottom:8px;padding:0}
 fieldset:disabled .chip input{cursor:default}
 #card>.go.wide:last-child,.at-reveal #card>.row:last-child,.at-final #card>.row:last-child{position:sticky;bottom:calc(-1*clamp(16px,2.8vh,30px));z-index:1;box-shadow:0 0 0 10px #061714}
 .at-reveal #card>.row:last-child,.at-final #card>.row:last-child{background:#061714}
-.picks{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
-.picks button{min-height:92px;padding:10px;border:1px solid var(--line);background:var(--field);font:400 clamp(20px,2.3vw,30px)/1.15 Federo,serif}
-.picks small{display:block;margin-top:6px;font:500 15px Figtree,sans-serif;color:var(--soft)}
+.picks{display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:auto repeat(3,auto);gap:10px 14px}
+.picks>div{display:grid;grid-row:span 4;grid-template-rows:subgrid}
+.picks h3{align-self:end;margin:0;font:400 clamp(17px,1.9vw,25px)/1.15 Federo,serif;color:var(--brass);text-align:center;text-wrap:balance}
+.picks button{min-height:58px;padding:6px 10px;border:1px solid var(--line);background:var(--field);font-weight:600}
+.picks small{display:block;font-size:15px;font-weight:500;color:var(--soft)}
+.picks button[aria-pressed=true]{border-color:var(--brass);background:rgba(224,181,98,.24)}
+.picks button:disabled{cursor:default}
+.poll{grid-template-rows:auto}
+.poll button{min-height:84px;font:400 clamp(20px,2.3vw,30px)/1.15 Federo,serif}
+.poll small{margin-top:6px;font-family:Figtree,sans-serif}
 .reply{display:flex;gap:10px}
 #rep{flex:1;height:60px;font:400 27px Federo,serif}
 .reply .go{min-height:60px}
@@ -166,7 +173,6 @@ fieldset:disabled .chip input{cursor:default}
 .jbtn .icon{width:34px;height:34px}
 .jbtn b,.jbtn small{display:block;font-weight:600}
 .jbtn small{font-size:15px;font-weight:500;color:var(--soft)}
-.jokers{display:flex;align-items:center;gap:8px;margin:12px 0 0!important;color:var(--brass)}
 .ribbon{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;margin:14px 0 0!important;padding:10px 16px;background:rgba(224,181,98,.18)}
 .slam{position:fixed;inset:0;z-index:5;display:grid;place-items:center;pointer-events:none;font-size:clamp(15px,2.6vmin,28px)}
 .jcard{display:grid;place-items:center;align-content:center;gap:.6em;width:9em;height:12.6em;border:1px solid var(--brass);background:#0a1f1b;box-shadow:inset 0 0 0 .35em #0a1f1b,inset 0 0 0 .4em var(--line),0 0 6em rgba(255,200,120,.45);animation:slam 1.5s both}
@@ -174,6 +180,15 @@ fieldset:disabled .chip input{cursor:default}
 .jcard .icon{width:6em;height:6em}
 .jcard b{font:400 2.4em/1 Federo,serif;color:var(--brass)}
 @keyframes slam{0%{opacity:0;scale:2.2;rotate:12deg}18%{opacity:1;scale:1;rotate:-3deg}76%{opacity:1;scale:1;rotate:-3deg;translate:0}100%{opacity:0;scale:.6;translate:0 14vh}}
+
+/* La dernière tournée: the bell swings, and the room stays dim until the end. */
+.jcard.bell{width:12em}
+.bell b{font-size:2em;text-align:center}
+.bell .icon{transform-origin:50% 10%;animation:ring .5s ease-in-out 3}
+@keyframes ring{25%{rotate:22deg}75%{rotate:-22deg}}
+#room::before{content:'';position:absolute;inset:0;background:rgba(0,0,0,.55);opacity:0;transition:opacity 1.8s;pointer-events:none}
+#room.last::before{opacity:1}
+.last .beam{opacity:calc(var(--glow)*.7)}
 
 /* answers */
 #card .question{margin-bottom:4px}
@@ -255,7 +270,6 @@ em{font-style:normal;font-weight:600;font-variant-numeric:tabular-nums}
   .who{font-size:15px}
   .line{font-size:18px}
   .picks{gap:8px}
-  .picks button{font-size:20px}
   .legal{font-size:15px}
   .verdict{padding:10px 12px;gap:10px}
   .verdict b{font-size:23px}
@@ -273,6 +287,10 @@ em{font-style:normal;font-weight:600;font-variant-numeric:tabular-nums}
   #card{top:58px;bottom:8px;max-height:calc(100dvh - 66px)}
   .scores,.people{display:flex}
   .answers{display:block}
+  #card{padding-block:10px}
+  #card h2:has(+.picks){margin-bottom:4px}
+  .picks button{min-height:44px;padding:2px 6px}
+  .picks:not(.poll) small{display:inline;margin-left:8px}
 }
-@media(max-width:599px){.picks{grid-template-columns:1fr}.picks button{display:flex;align-items:baseline;justify-content:space-between;min-height:54px;padding:12px 16px;text-align:left}.picks small{margin:0}}
-@media(prefers-reduced-motion:reduce){*,*::before{animation:none!important;transition:none!important}}
+@media(max-width:599px){.poll{grid-template-columns:1fr;grid-template-rows:none}.poll button{display:flex;align-items:baseline;justify-content:space-between;min-height:54px;padding:12px 16px;text-align:left}.poll small{margin:0}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
