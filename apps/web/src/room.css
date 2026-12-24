@@ -5,7 +5,7 @@ body{margin:0;overflow:hidden;background:#2a0910;color:#fff;font:500 16px/1.4 Ca
 button,input{font:inherit}
 button{cursor:pointer;min-height:44px}
 button:focus-visible,input:focus-visible{outline:3px solid #ffe08a;outline-offset:3px}
-#view{position:absolute;inset:0;overflow:hidden}
+#view{position:absolute;inset:0;overflow:hidden;overflow:clip}
 #stage{position:absolute;opacity:0;transition:opacity .9s}
 .ready #stage{opacity:1}
 .layer{position:absolute;inset:0;pointer-events:none}

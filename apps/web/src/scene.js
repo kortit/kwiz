@@ -180,6 +180,7 @@ export function play(on) {
   if (game === on) return;
   game = on;
   root.classList.toggle('game', on);
+  scrollTo(0, 0);  // the browser may have scrolled the page to show the nickname field
   aim(); wake();
 }
 const slates = ['', '', ''];

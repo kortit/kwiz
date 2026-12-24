@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { apply, jokerBonus, lapsFor, MAX_PLAYERS, newRoom, pointsFor, ranking, view, type Event, type Question, type Room } from './game.ts';
+import { apply, jokerBonus, lapsFor, MAX_PLAYERS, newRoom, pointsFor, ranking, toNumber, view, type Event, type Question, type Room } from './game.ts';
+import rows from '../../apps/server/estimates.json';
 import { match, normalize } from './match.ts';
 import { THEMES, themesOf } from './themes.ts';
 
@@ -22,11 +23,13 @@ test('themes and points', () => {
 class Table {
   now = 1_000_000; seed = 1; n = 0; room: Room; effects: string[] = [];
   q: Question = { id: 'q', text: 'Capitale ?', answers: ['Paris'], difficulty: 60 };
+  estimate: { id: string; text: string; answer: number; unit: string } | null = { id: 'e', text: 'Combien ?', answer: 100, unit: 'km' };
   constructor(names: string[], solo = false, open = false) { this.room = newRoom('ABCDEF', solo, open); for (const id of names) this.do({ t: 'join', id, name: id, key: 'k' }); }
   random = () => (this.seed = (this.seed * 16807) % 2147483647) / 2147483647;
   do(e: Event): this {
     for (const f of apply(this.room, e, this)) {
       this.effects.push(f.t);
+      if (f.t === 'estimate') this.do({ t: 'estimate', estimate: this.estimate });
       if (f.t === 'pick') this.do({ t: 'question', question: { ...this.q, id: 'q' + this.n++ } });
     }
     return this;
@@ -244,7 +247,7 @@ test('a full game with nobody acting still ends, then restarts', () => {
   const t = start('a', 'b');
   for (let i = 0; t.room.phase !== 'final' && i < 200; i++) t.late();
   expect(t.room.round).toBe(11);
-  expect(new Set(t.room.used).size).toBe(11);
+  expect(new Set(t.room.used).size).toBe(12);  // eleven, and the tie-break
   expect(t.do({ t: 'again', id: 'a' }).room.phase).toBe('lobby');
 });
 
@@ -328,6 +331,83 @@ describe('la dernière tournée', () => {
     expect(t.room.entries.a).toMatchObject({ gain: 14, bonus: 6, rare: true });
     expect(t.late().room).toMatchObject({ phase: 'final', round: 4 });
     expect(t.room.players[0].score).toBe(14);
+  });
+});
+
+describe('a tie for first place', () => {
+  /** Everyone answers nothing for the whole game, then the players named here are right in the finale. */
+  const end = (names: string[], ...right: string[]) => {
+    const t = new Table(names).do({ t: 'configure', id: names[0], options: { laps: 1 } }).do({ t: 'start', id: names[0] });
+    t.rounds(names.length);
+    t.late();
+    for (const n of names) t.lock(n, right.includes(n) ? 'Paris' : 'x');
+    expect(t.room.phase).toBe('reveal');
+    return t.late();
+  };
+  test('no tie, no extra question', () => {
+    expect(end(['a', 'b', 'c'], 'a').room).toMatchObject({ phase: 'final', winners: [] });
+    expect(end(['a', 'b', 'c'], 'a').effects).not.toContain('estimate');
+  });
+  test('the closest number wins, and points do not move', () => {
+    const t = end(['a', 'b', 'c'], 'a', 'b');
+    expect(t.room).toMatchObject({ phase: 'guess', tie: { n: 1, pids: ['a', 'b'] } });
+    t.lock('a', '80').lock('b', '1 10').lock('c', '100');
+    expect(t.room).toMatchObject({ phase: 'closest', tie: { closest: ['b'] } });  // c was only guessing for fun
+    const v = view(t.room, 'c', 0);
+    expect(v.players.map(p => p.guess)).toEqual([80, 110, 100]);
+    expect(v.estimate!.answer).toBe(100);
+    for (const id of ['a', 'b', 'c']) t.do({ t: 'ready', id });
+    expect(t.room).toMatchObject({ phase: 'final', winners: ['b'] });
+    expect(ranking(t.room).map(p => [p.id, p.score])).toEqual([['b', 6], ['a', 6], ['c', 0]]);
+  });
+  test('guesses and the answer stay hidden until everyone is done', () => {
+    const t = end(['a', 'b', 'c'], 'a', 'b').lock('a', '987654');
+    expect(JSON.stringify(view(t.room, 'b', 0))).not.toContain('987654');
+    expect(view(t.room, 'b', 0).estimate!.answer).toBeNull();
+    expect(t.do({ t: 'joker', id: 'b' }).room.entries.b.joker).toBe(false);
+  });
+  test('equally close: another question, only for those still tied, and a shared win after three', () => {
+    const t = end(['a', 'b', 'c'], 'a', 'b', 'c').lock('a', '90').lock('b', '110').lock('c', '1').late();
+    expect(t.room).toMatchObject({ phase: 'guess', tie: { n: 2, pids: ['a', 'b'] } });
+    for (let i = 0; i < 2; i++) t.lock('a', '90').lock('b', '110').lock('c', '1').late();
+    expect(t.room).toMatchObject({ phase: 'final', winners: ['a', 'b'] });
+  });
+  test('not answering loses, and silence from all asks again', () => {
+    const t = end(['a', 'b'], 'a', 'b').lock('a', 'beaucoup').lock('b', '999999');
+    expect(t.room.tie!.closest).toEqual(['b']);
+    const quiet = end(['a', 'b'], 'a', 'b').late().late();
+    expect(quiet.room).toMatchObject({ phase: 'guess', tie: { n: 2, pids: ['a', 'b'] } });
+  });
+  test('what was typed counts when time runs out', () => {
+    expect(end(['a', 'b'], 'a', 'b').do({ t: 'draft', id: 'a', text: '5' }).late().room.tie!.closest).toEqual(['a']);
+  });
+  test('the only tied player still at the table wins', () => {
+    const during = end(['a', 'b', 'c'], 'a', 'b').do({ t: 'leave', id: 'a' }).lock('b', '').lock('c', '').late();
+    expect(during.room).toMatchObject({ phase: 'final', winners: ['b'] });
+    const before = new Table(['a', 'b', 'c']).do({ t: 'configure', id: 'a', options: { laps: 1 } }).do({ t: 'start', id: 'a' });
+    before.rounds(3); before.late();
+    before.lock('a', 'Paris').lock('b', 'Paris').lock('c', 'x').do({ t: 'leave', id: 'a' }).late();
+    expect(before.room).toMatchObject({ phase: 'final', winners: ['b'] });
+  });
+  test('without a question they share the win', () => {
+    const t = new Table(['a', 'b']);
+    t.estimate = null;
+    t.do({ t: 'start', id: 'a' });
+    for (let i = 0; t.room.phase !== 'final' && i < 200; i++) t.late();
+    expect(t.room.winners).toEqual(['a', 'b']);
+  });
+  test('numbers as people type them', () => {
+    expect(['1 000', '1.000', '1000', '37,9', '37.9', ' 5 ', '', 'dix', '-3', '1e5'].map(toNumber)).toEqual([1000, 1000, 1000, 37.9, 37.9, 5, null, null, null, null]);
+  });
+  test('every question has a clear answer and a source', () => {
+    expect(rows.length).toBeGreaterThanOrEqual(100);
+    expect(new Set(rows.map(x => x.id)).size).toBe(rows.length);
+    expect(new Set(rows.map(x => x.q)).size).toBe(rows.length);
+    for (const x of rows) {
+      expect(x.a, x.q).toBeGreaterThan(0);
+      expect(toNumber(String(x.a)), x.q).toBe(x.a);
+      expect(x.src, x.q).toMatch(/^(https:\/\/|Calcul : )/);
+    }
   });
 });
 

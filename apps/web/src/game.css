@@ -127,6 +127,22 @@ fieldset:disabled .chip input{cursor:default}
 .jcard i{position:absolute;inset:-9em -11em;z-index:-2;border-radius:50%;background:repeating-conic-gradient(#f4b63f 0 12deg,transparent 12deg 24deg);mask:radial-gradient(closest-side,#000 40%,transparent);animation:rays 9s linear infinite}
 .jcard::before{content:'';position:absolute;inset:0;z-index:-1;border-radius:.7em;background:#fff3d0}
 @keyframes slam{0%{opacity:0;scale:3.4;rotate:32deg}16%{opacity:1;scale:.88;rotate:-8deg}26%{scale:1.08}34%,76%{opacity:1;scale:1;rotate:-6deg;translate:0}100%{opacity:0;scale:.3;rotate:4deg;translate:0 12vh}}
+/* The tie-break: a line with everyone's number, the real one in the middle. */
+.read{margin-top:8px!important}
+.ruler{position:relative;height:calc(34px * var(--lanes) + 22px);margin:0 0 6px;border-bottom:3px solid #cdb78e}
+.ruler i{position:absolute;left:50%;top:0;bottom:-9px;width:4px;margin-left:-2px;border-radius:2px;background:#1f5b4e;transform-origin:top;animation:drop .4s .9s cubic-bezier(.3,0,.6,1) both}
+.dot{position:absolute;bottom:calc(10px + 34px * var(--lane));z-index:1;display:grid;place-items:center;width:30px;height:30px;margin-left:-15px;border-radius:50%;background:#ecd9b3;color:#6d4a3f;font-size:13px;font-weight:700;animation:pop .35s both}
+.dot.in{background:#8a1f38;color:#fff}
+.dot.best{animation:pop .35s both,lit .5s 1.3s cubic-bezier(.2,1.4,.4,1) both}
+.landed{text-align:center;animation:land .5s .9s cubic-bezier(.2,1.4,.4,1) both}
+#card .outcome{margin:0 0 8px;text-align:center;animation:fade .4s 1.3s both}
+.gaps li{animation:fade .4s 1.3s both}
+.gaps small{color:#6d4a3f}
+.gaps .fun{color:#6d4a3f}
+@keyframes drop{from{scale:1 0}}
+@keyframes pop{from{opacity:0;scale:.3}}
+@keyframes fade{from{opacity:0}}
+@keyframes lit{to{background:#1f7a4d;scale:1.25;box-shadow:0 0 0 4px #ffe08a}}
 /* La dernière tournée: the bell swings, and the room stays dim until the end. */
 .bell{width:12em}
 .bell b{font-size:2em;text-align:center}
