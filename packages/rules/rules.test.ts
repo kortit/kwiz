@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { apply, lapsFor, MAX_PLAYERS, newRoom, pointsFor, ranking, view, type Event, type Question, type Room } from './game.ts';
+import { apply, jokerBonus, lapsFor, MAX_PLAYERS, newRoom, pointsFor, ranking, view, type Event, type Question, type Room } from './game.ts';
 import { match, normalize } from './match.ts';
 import { THEMES, themesOf } from './themes.ts';
 
@@ -63,29 +63,33 @@ test('needs two players, and only the host starts', () => {
 test('scoring: points, rare find, joker won and lost', () => {
   const t = start('a', 'b', 'c').ask('a', 'b').lock('a', 'paris').lock('b', 'Rome').lock('c', '');
   expect(t.room.phase).toBe('reveal');
-  expect(['a', 'b', 'c'].map(x => t.gain(x))).toEqual([8, 0, 0]);
-  expect(view(t.room, 'a', 0).players.map(p => p.score)).toEqual([8, 0, 0]);
+  expect(['a', 'b', 'c'].map(x => t.gain(x))).toEqual([10, 0, 0]);
+  expect(view(t.room, 'a', 0).players.map(p => p.score)).toEqual([10, 0, 0]);
   t.late();
-  expect(t.room.players.map(p => p.score)).toEqual([8, 0, 0]);
+  expect(t.room.players.map(p => p.score)).toEqual([10, 0, 0]);
   expect(t.room.round).toBe(2);
 });
 
-test('no rare find with two players, and at most three jokers', () => {
+test('no rare find with two players, and at most two jokers', () => {
   const t = start('a', 'b');
   for (let i = 0; i < 4; i++) {
     t.ask('a').lock('a', 'Paris').lock('b', 'Rome');
-    expect(t.gain('a')).toBe(i < 3 ? 5 : 3);
+    expect(t.gain('a')).toBe(i < 2 ? 5 : 3);
     t.late();
   }
 });
 
-test('a joker pays for each opponent who fails, up to a limit, and only if you are right', () => {
+test('a joker pays by the share of opponents who fail, and only if you are right', () => {
   const play = (n: number, mine: string, failing: number) => {
     const ids = Array.from({ length: n }, (_, i) => 'p' + i), t = start(...ids).ask('p0');
     ids.forEach((id, i) => t.lock(id, i === 0 ? mine : i <= failing ? (i % 2 ? 'Rome' : '') : 'Paris'));
     return t.room.entries.p0;
   };
-  expect(play(4, 'Paris', 2)).toMatchObject({ gain: 7, bonus: 4 });
+  expect([0, 1, 2, 3, 4].map(n => jokerBonus(n, 4))).toEqual([0, 0, 2, 4, 6]);
+  expect([5, 6, 8, 9, 10, 11].map(n => jokerBonus(n, 11))).toEqual([0, 2, 2, 4, 4, 6]);
+  expect([jokerBonus(0, 1), jokerBonus(1, 1), jokerBonus(1, 2), jokerBonus(2, 2), jokerBonus(0, 0)]).toEqual([0, 2, 2, 6, 0]);
+  expect(play(4, 'Paris', 2)).toMatchObject({ gain: 5, bonus: 2 });
+  expect(play(4, 'Paris', 1)).toMatchObject({ gain: 3, bonus: 0 });
   expect(play(4, 'Paris', 0)).toMatchObject({ gain: 3, bonus: 0 });
   expect(play(6, 'Paris', 5)).toMatchObject({ gain: 10, bonus: 6, rare: true });
   expect(play(4, 'Rome', 3)).toMatchObject({ gain: 0, bonus: 0 });
@@ -96,7 +100,7 @@ test('a joker is played during the question, even after locking in, seen by all,
   expect(t.room.players[0].jokers).toBe(0);
   t.ask().lock('a', 'Paris').do({ t: 'joker', id: 'a' }).do({ t: 'joker', id: 'a' });
   expect(view(t.room, 'b', 0).players.map(p => p.joker)).toEqual([true, false]);
-  expect(view(t.room, 'a', 0).you).toMatchObject({ joker: true, jokersLeft: 2 });
+  expect(view(t.room, 'a', 0).you).toMatchObject({ joker: true, jokersLeft: 1 });
   expect(t.lock('b', 'x').do({ t: 'joker', id: 'b' }).room.entries.b.joker).toBe(false);
   expect(t.gain('a')).toBe(5);
 });
@@ -300,9 +304,9 @@ describe('la dernière tournée', () => {
     const t = finale().late().do({ t: 'joker', id: 'a' });
     expect(view(t.room, 'a', 0).question!.points).toBe(6);
     t.lock('a', 'Paris').lock('b', 'x').lock('c', 'x');
-    expect(t.room.entries.a).toMatchObject({ gain: 12, bonus: 4, rare: true });
+    expect(t.room.entries.a).toMatchObject({ gain: 14, bonus: 6, rare: true });
     expect(t.late().room).toMatchObject({ phase: 'final', round: 4 });
-    expect(t.room.players[0].score).toBe(12);
+    expect(t.room.players[0].score).toBe(14);
   });
 });
 

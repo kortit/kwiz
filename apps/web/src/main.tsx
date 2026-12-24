@@ -6,7 +6,7 @@ import './game.css';
 import { render, type ComponentChildren } from 'preact';
 import { createPortal } from 'preact/compat';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { JOKER_EACH, lapsFor, MAX_LAPS, MAX_PLAYERS, MAX_TEXT, MIN_PUBLIC, type Mode, type View } from '../../../packages/rules/game.ts';
+import { JOKER_MAX, JOKER_MIN, lapsFor, MAX_LAPS, MAX_PLAYERS, MAX_TEXT, MIN_PUBLIC, type Mode, type View } from '../../../packages/rules/game.ts';
 import { THEMES } from '../../../packages/rules/themes.ts';
 import * as account from './account.ts';
 import { act, clearError, comeBack, enter, leave, returning as isReturning, serverNow, subscribe, wake, type State } from './net.ts';
@@ -166,7 +166,7 @@ function Lobby({ v }: { v: View }) {
         <label>Temps par question{pick('seconds', [15, 20, 30, 45, 60], n => `${n} s`)}</label>
         <label>Réponses presque justes<select disabled={!host} value={o.mode} onChange={e => act({ t: 'configure', options: { mode: e.currentTarget.value as Mode } })}>
           <option value="vote">Les joueurs votent</option><option value="arbitre">L'hôte décide</option><option value="auto">Automatique</option></select></label>
-        <label class="check"><input type="checkbox" disabled={!host} checked={o.jokers} onChange={e => act({ t: 'configure', options: { jokers: e.currentTarget.checked } })} />Jokers, trois chacun</label>
+        <label class="check"><input type="checkbox" disabled={!host} checked={o.jokers} onChange={e => act({ t: 'configure', options: { jokers: e.currentTarget.checked } })} />Jokers, deux chacun</label>
       </div>
       <fieldset disabled={!host}><legend>Thèmes, trois au minimum</legend>
         {Object.entries(THEMES).map(([id, t]) => <label class="chip"><input type="checkbox" checked={o.themes.includes(id)} onChange={e => { if (o.themes.length <= 3 && o.themes.includes(id)) e.currentTarget.checked = true; else toggle(id); }} /><span>{t.name}</span></label>)}</fieldset>
@@ -215,9 +215,11 @@ function Joker({ v }: { v: View }) {
   }, [you.joker]);
   useEffect(() => { if (landing) fx.play('joker', card.current); }, [landing]);
   const others = v.players.filter(p => p.joker && p.id !== you.id);
-  return <>{you.joker ? <p class="ribbon"><JokerIcon /><b>Joker joué</b><span>+{JOKER_EACH} par joueur qui rate, si tu as juste</span></p>
+  const deal = v.players.filter(p => p.id !== you.id && p.connected && !p.watching).length === 1 ? `+${JOKER_MIN} si tu as juste et que l'autre rate`
+    : `Si tu as juste : +${JOKER_MIN} si la moitié des autres rate, jusqu'à +${JOKER_MAX} si tous ratent`;
+  return <>{you.joker ? <p class="ribbon"><JokerIcon /><b>Joker joué</b><span>{deal}</span></p>
     : you.jokersLeft > 0 && !you.watching && <button type="button" class="jbtn" onClick={() => act({ t: 'joker' })}><JokerIcon />
-      <span><b>Jouer un joker (encore {you.jokersLeft})</b><small>+{JOKER_EACH} par joueur qui rate, si tu as juste</small></span></button>}
+      <span><b>Jouer un joker (encore {you.jokersLeft})</b><small>{deal}</small></span></button>}
     {others.length > 0 && <p class="jokers" role="status"><JokerIcon />{others.length > 3 ? `${others.length} jokers en face` : `Joker de ${others.map(p => p.name).join(', ')}`}</p>}
     {landing && createPortal(<div class="slam" aria-hidden="true"><div class="jcard" ref={card}><i /><JokerIcon /><b>Joker</b></div></div>, document.body)}</>;
 }
@@ -259,7 +261,7 @@ function Reveal({ v }: { v: View }) {
   useEffect(() => { if (a && how !== 'none') fx.play(how, banner.current, a.bonus > 0 || a.rare); }, []);
   const title = how === 'good' ? (a!.bonus ? 'Joker gagnant !' : a!.rare ? 'Trouvaille !' : 'Bien vu !') : a?.verdict === 'none' ? 'Pas de réponse' : 'Raté !';
   const more = how !== 'good' ? (a?.joker ? 'Le joker est perdu.' : '')
-    : [v.finale && 'Points doublés.', a!.rare && 'Personne d\'autre ne l\'avait.', a!.bonus > 0 && `Bonus du joker : +${a!.bonus}.`, a!.joker && !a!.bonus && 'Personne n\'a raté : pas de bonus.'].filter(Boolean).join(' ');
+    : [v.finale && 'Points doublés.', a!.rare && 'Personne d\'autre ne l\'avait.', a!.bonus > 0 && `Bonus du joker : +${a!.bonus}.`, a!.joker && !a!.bonus && 'Trop peu de joueurs ont raté : pas de bonus.'].filter(Boolean).join(' ');
   const others = v.players.filter(p => p.answer && p.id !== me?.id);
   return <><Head v={v}><About v={v} /></Head>
     {a && <div class={`verdict ${how}`} role="status" ref={banner}>{how === 'good' ? <Tick /> : how === 'bad' ? <Cross /> : <Nothing />}

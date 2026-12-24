@@ -43,9 +43,14 @@ export type Event =
 export type Effect = { t: 'pick'; theme: string; band: Band; exclude: string[] } | { t: 'alias'; questionId: string; text: string };
 export interface Ctx { now: number; random: () => number }
 
-export const MAX_PLAYERS = 12, MIN_PUBLIC = 3, MAX_JOKERS = 3, MAX_CONTESTS = 2, MAX_TEXT = 80, MAX_LAPS = 5;
-/** A joker pays this for each opponent who fails, up to a limit, if you are right yourself. */
-export const JOKER_EACH = 2, JOKER_MAX = 6;
+export const MAX_PLAYERS = 12, MIN_PUBLIC = 3, MAX_JOKERS = 2, MAX_CONTESTS = 2, MAX_TEXT = 80, MAX_LAPS = 5;
+/** A joker pays by the share of opponents who fail, if you are right yourself, so it is worth the same at any table. */
+export const JOKER_MIN = 2, JOKER_MAX = 6;
+export function jokerBonus(failed: number, opponents: number) {
+  if (!failed || failed * 2 < opponents) return 0;
+  if (opponents === 1) return JOKER_MIN;  // a single failure is not a feat
+  return failed === opponents ? JOKER_MAX : failed * 4 >= opponents * 3 ? 4 : JOKER_MIN;
+}
 export const BANDS: Band[] = ['facile', 'moyen', 'difficile'];
 export const bandOf = (d: number): Band => (d < 55 ? 'facile' : d < 85 ? 'moyen' : 'difficile');
 export const pointsFor = (d: number) => 1 + Math.floor(d / 25);
@@ -171,7 +176,7 @@ function settle(r: Room) {
   const failed = r.players.filter(p => !p.left && r.entries[p.id] && r.entries[p.id].verdict !== 'ok' && (p.connected || r.entries[p.id].text.trim())).length;
   for (const e of all) {
     e.rare = e.verdict === 'ok' && right === 1 && all.length >= 3;
-    e.bonus = e.joker && e.verdict === 'ok' ? Math.min(JOKER_MAX, failed * JOKER_EACH) : 0;
+    e.bonus = e.joker && e.verdict === 'ok' ? jokerBonus(failed, failed + right - 1) : 0;
     e.gain = e.verdict === 'ok' ? (points + (e.rare ? 1 : 0)) * (r.finale ? FINALE : 1) + e.bonus : 0;
   }
 }

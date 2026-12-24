@@ -131,7 +131,7 @@ These are modular and can each be turned on or off per room. The proposal is to 
 |---|---|---|
 | **Le choix du thème** (*theme draft*) | Each round, the *maître de manche*, a role each player holds once per lap (§3b), picks one of 3 themes drawn at random. It's always on in public games. If the round master is AFK, a theme is picked at random after 8 s. | Gives agency and creates tactical play (pick a theme your rivals are weak in). |
 | **Le choix de la difficulté** (*difficulty pick*) | The same round master then picks **Facile / Moyen / Difficile**. The question is drawn from that band, and points follow the question's own difficulty (§4). **[OPEN]** Free choice, or must each band be used? | Lets players trade safety for points. The round master can push a hard question on a theme they master. |
-| **Le joker** | Played **while the question is open**, even after locking in an answer. If you are right, you earn **+2 for each opponent who fails**, up to +6. If you are wrong you only lose the joker. Three per player per game, and everyone sees who played one. | Rewards knowing what the others don't, and spotting it. |
+| **Le joker** | Played **while the question is open**, even after locking in an answer. If you are right, it pays by the **share of opponents who fail**: +2 for at least half, +4 for three quarters, +6 for all. Against a single opponent it pays +2. If you are wrong you only lose the joker. Two per player per game, and everyone sees who played one. | Rewards knowing what the others don't, and spotting it. |
 
 The setup phase (§3, step 0) is therefore: round master sees 3 theme cards → picks one → picks a difficulty → everyone
 sees "*Cinéma, difficile, 4 points*" with the question.
@@ -197,6 +197,8 @@ Test page: `prototypes/bistrot/index.html`.
 | 2026-12-20 | Home page | Sign-in button and nickname always visible |
 | 2026-12-24 | Theme choice | Counted in laps, so everyone chooses equally often |
 | 2026-12-24 | Finale | *La dernière tournée*: the table votes for the theme, points count double |
+| 2026-12-24 | Joker bonus | Paid by the share of opponents who fail, no longer +2 for each |
+| 2026-12-24 | Jokers per game | Two each instead of three |
 | 2026-12-24 | Crowd bet | Dropped: too close to the joker |
 
 Chosen by Claude to get the first version online, easy to change:
@@ -205,7 +207,7 @@ Chosen by Claude to get the first version online, easy to change:
 |---|---|
 | Defaults | Laps set by the table size, 30 s, auto-matching then votes. The host can change them |
 | Difficulty pick | Free choice every time |
-| Joker | You must be right yourself to get the bonus. +2 per opponent, +6 at most. No answer counts as failing, but not for someone who left or lost their connection. A won contest takes the bonus back. No jokers in solo practice |
+| Joker | You must be right yourself to get the bonus. Paid by share, so it is worth the same at any table size. No answer counts as failing, but not for someone who left or lost their connection. A won contest takes the bonus back. No jokers in solo practice |
 | Nickname | Asked once, then kept on the device, and on the account for signed-in players |
 | More than 4 players | Three opponents at the bar, changing each round. Everyone is in the score strip and the answer list |
 | Solo practice | Added: ten questions alone, to try the game without friends |
