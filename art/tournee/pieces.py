@@ -2,14 +2,14 @@
 
     python art/tournee/pieces.py PIECE OUT.png WIDTH SAMPLES
 
-Pieces: wall, counter, lamp-on, lamp-off, and glass0 to glass3, each also with -empty.
+Pieces: wall, bottles (the shelves in front of the wall), tap, cup, candle, counter, lamp-on, lamp-off, and glass0 to glass3, each also with -empty.
 art/tournee/build.sh renders them all and writes the pictures of the site.
 """
 from materials import *
 import materials
 name = mode; full = not name.endswith('-empty'); name = name.replace('-empty', '')
 BR = mat('#c0934a', .2, metal=1)
-RATIO = {'wall': 5/8, 'counter': 900/2560, 'lamp-on': .8, 'lamp-off': .8}.get(name, 1.25)
+RATIO = {'wall': 5/8, 'bottles': 5/8, 'counter': 900/2560, 'tap': 1.3, 'cup': .7, 'candle': 1.5, 'lamp-on': .8, 'lamp-off': .8}.get(name, 1.25)
 S.render.resolution_x = 1600; S.render.resolution_y = round(1600 * RATIO)
 world('#2a3a3a', .12)
 if name != 'wall': S.render.film_transparent = True
@@ -19,10 +19,65 @@ def close(z, width):
     c = bpy.data.cameras.new('c'); o = bpy.data.objects.new('c', c); C.objects.link(o); S.camera = o
     o.location = (0, -11.5, z); o.rotation_euler = (pi/2, 0, 0); c.sensor_fit = 'HORIZONTAL'; c.lens = 36 * 11.5 / width
 
+SHELVES = (1.21, 2.78, 4.36)  # keep the lowest one just above the players' glasses
+POSTS = [i * 2.9 - 5.8 for i in range(5)]
+def strip(z, x, w, power, y, tilt):
+    l = bpy.data.lights.new('g', 'AREA'); l.shape = 'RECTANGLE'; l.size = w; l.size_y = .08; l.energy = power; l.color = rgb('#ffb070')[:3]
+    o = bpy.data.objects.new('g', l); C.objects.link(o); o.location = (x, y, z); o.rotation_euler = (tilt, 0, 0)
+
 if name == 'wall':
-    close(2.35, 9.86)
-    box((0, 2.2, 2), (30, .1, 20), mat('#17484a', .9, 0, var=.06, bscale=3, bump=.25), 0)
-    light((0, -8, 7), (0, 2, 2.4), 420, 7, '#ffe0b4'); light((-7, -5, 1), (-3, 2, 1), 60, 5, '#9fc4c4')
+    close(2.35, 9.86); S.camera.data.dof.use_dof = True; S.camera.data.dof.focus_distance = 11.5; S.camera.data.dof.aperture_fstop = .5
+    box((0, 2.5, 2), (30, .1, 20), mat('#1f5a50', .9, 0, var=.06, bscale=3, bump=.15), 0)
+    for i in range(4):  # one framed panel in each bay
+        for k, z in enumerate(SHELVES):
+            x = POSTS[i] + 1.45; w, h = 2.3, 1.15; zc = z + .72
+            for s_ in (-1, 1): box((x + s_*w/2, 2.43, zc), (.03, .05, h), BR, .006); box((x, 2.43, zc + s_*h/2), (w, .05, .03), BR, .006)
+    for z in SHELVES:
+        for x in POSTS[:-1]: strip(z + .05, x + 1.45, 2.5, 16, 2.36, pi * .95)
+    light((0, -8, 7), (0, 2, 2.4), 260, 7, '#ffe0b4')
+if name == 'bottles':
+    random.seed(11)
+    close(2.35, 9.86); S.camera.data.dof.use_dof = True; S.camera.data.dof.focus_distance = 11.5; S.camera.data.dof.aperture_fstop = .7
+    S.cycles.film_transparent_glass = True; S.cycles.film_transparent_roughness = .1
+    WN = grain('walnut', ['#1c0e08', '#3a1f12', '#5a3420'], (1, 9, 9), .3, .6, .15); WV = grain('walnutv', ['#1c0e08', '#341b10', '#4e2c1a'], (9, 9, 1), .32, .6, .15)
+    for x in POSTS: box((x, 1.9, 2.4), (.16, .5, 9), WV, .02); box((x, 1.64, 2.4), (.03, .03, 9), BR, .008)
+    KINDS = [('#a8641c', .55), ('#143a2a', .35), ('#2b1a10', .25), ('#8a4a18', .55), ('#1d4a3c', .4), ('#3a2413', .3)]
+    PAPER, CORK, FOIL = mat('#cdbf9f', .85), mat('#8b6a45', .8), mat('#1a1712', .35, .5)
+    def bottle(x, z, h, kind, sh):
+        r = h * (.13, .165, .12, .185)[sh]; b = (.58, .46, .68, .36)[sh]; n = h * .042; c, t = KINDS[kind]
+        lathe([(r*.9, 0), (r, .02), (r, h*b), (r*.78, h*(b+.08)), (n*1.15, h*(b+.2)), (n, h*.93), (n*1.4, h*.94), (n*1.4, h*.98), (.004, h*.98)], mat(c, .07, .8, trans=t), (x, 1.85, z), seg=40, sub=1)
+        cyl((x, 1.85, z + h*.98), n*1.25, h*(.09 if sh != 2 else .2), FOIL if sh != 1 else CORK, .006, seg=24)
+        ring([(r*1.012, h*b*.25), (r*1.012, h*b*.74)], PAPER if kind != 3 else mat('#23302a', .8), (x, 1.85, z), seg=40)
+        if sh % 2 == 0: ring([(r*1.02, h*b*.5), (r*1.02, h*b*.56)], BR, (x, 1.85, z), seg=40)
+    for j, z in enumerate(SHELVES):
+        box((0, 1.85, z - .04), (13, .62, .08), WN, .01); box((0, 1.53, z - .045), (13, .02, .04), BR, .004)
+        for x in POSTS[:-1]:
+            strip(z + 1.42, x + 1.45, 2.5, 13, 1.7, 0); strip(z + .02, x + 1.45, 2.5, 5, 2.1, pi)
+            n = random.choice((5, 6, 6)); last = None
+            for i in range(n):
+                if random.random() < .1: continue
+                kind = random.choice([k for k in range(6) if k != last]); last = kind
+                bottle(x + .42 + i * 2.06 / (n - 1) + random.uniform(-.03, .03), z, random.uniform(.86, 1.12), kind, random.randrange(4))
+    light((0, -8, 5), (0, 2, 2.4), 260, 5, '#ffe0b4')
+if name in ('tap', 'cup', 'candle'):
+    S.cycles.film_transparent_glass = True
+    light((0, .4, 4), (0, 0, .5), 230, .6, '#ffd9a0'); light((-3, -4, 2), (0, 0, .4), 150, 1.2, '#ffe6c4'); light((3, -3, 1), (0, 0, .4), 40, 1, '#9fc4c4'); light((2.5, 2, 1.5), (0, 0, .5), 90, 1, '#ffd9a0')
+if name == 'tap':
+    close(.62, 1.1); S.camera.location.z = 1.3; S.camera.rotation_euler = (pi/2 - math.atan(.68/11.5), 0, 0)
+    BK = mat('#100d0a', .15, 1)
+    lathe([(.0, 0), (.2, 0), (.2, .03), (.15, .05), (.085, .09), (.07, .16), (.07, .78), (.1, .82), (.1, .9), (.05, .97), (.03, 1.0), (.05, 1.04), (.03, 1.08), (.0, 1.09)], BR, seg=96)
+    tube([(-.44, 0, .84), (-.2, 0, .84), (.2, 0, .84), (.44, 0, .84)], .062, BR)
+    for x in (-.4, .4): sph((x*1.12, 0, .84), .072, BR)
+    for x in (-.33, 0, .33):
+        cyl((x, -.09, .84), .034, .14, BR, .006, rot=(pi/2, 0, 0)); tube([(x, -.13, .85), (x, -.19, .84), (x, -.2, .76), (x, -.2, .66)], .022, BR)
+        lathe([(.0, 0), (.02, 0), (.02, .05), (.034, .12), (.046, .24), (.036, .3), (.0, .315)], BK, (x, -.15, .885), seg=48); cyl((x, -.15, .89), .028, .03, BR, .004)
+    lathe([(.0, 0), (.34, 0), (.34, .025), (.31, .03), (.0, .03)], BR, (0, -.02, -.0), scale=(1.35, .8, 1), seg=96)
+if name == 'cup':
+    close(.2, 1.1); S.camera.location.z = 1.15; S.camera.rotation_euler = (pi/2 - math.atan(.95/11.5), 0, 0); espresso(0, 0, 0, .55)
+if name == 'candle':  # stands close to the camera, so it is out of focus
+    close(.42, 1.0); S.camera.data.dof.use_dof = True; S.camera.data.dof.focus_distance = 13; S.camera.data.dof.aperture_fstop = 1.1
+    tumbler(0, 0, 0, .24, .62); cyl((0, 0, .2), .17, .24, mat('#a8662c', .5, sss=.3, emit=.12), .02); lathe([(.0, 0), (.03, .03), (.038, .07), (.02, .14), (.0, .2)], mat('#ffd48a', .5, emit=16), (0, 0, .35), seg=32)
+    light((0, 0, .5), (0, 0, 0), 3, .1, '#ffa24a')
 if name == 'counter':
     close(.55, 9.86)
     WV = grain('walnut', ['#1c0e08', '#341b10', '#4e2c1a'], (9, 9, 1), .32, .6, .15)

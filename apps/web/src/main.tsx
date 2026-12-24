@@ -11,6 +11,7 @@ import * as account from './account.ts';
 import { act, clearError, comeBack, enter, leave, returning as isReturning, serverNow, subscribe, wake, type State } from './net.ts';
 import { Bell, Cross, Google, Joker as JokerIcon, Nothing, Pen, Tick } from './icons.tsx';
 import * as fx from './fx.ts';
+import * as depth from './depth.ts';
 import { Lamps, Seats } from './room.tsx';
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -346,10 +347,13 @@ function App() {
     : dialog ? <Door key={dialog.kind} d={dialog} me={me} rename={rename} busy={s.link === 'opening'} error={note || s.error} close={close} />
     : s.error ? <><h2>{s.error}</h2><div class="row"><button class="go" onClick={close}>Retour au menu</button></div></> : back ? <><Waiting>{returning ? 'On retrouve ta table…' : 'Le bar ouvre…'}</Waiting>{!returning && <button class="quiet" onClick={close}>Retour</button>}</> : null;
   return <div id="room" class={`${show ? 'game' : 'home'} ${v ? `at-${v.phase}` : ''} ${v && v.players.length > 4 ? 'many' : ''} ${v?.finale && v.phase !== 'final' ? 'last' : ''}`}>
+    <div class="far" aria-hidden="true"><div class="wall" data-depth="6" /><div class="shelves" data-depth="14" /></div>
     <Lamps v={v} />
+    <canvas id="air" aria-hidden="true" />
     <Top v={v} link={s.link} me={show ? null : me} open={() => { setNote(''); setDialog({ kind: 'me' }); }} />
     {show ? <section id="card" class="panel" ref={card} aria-label="Table de jeu">{inside}</section> : <Menu open={open} />}
-    <div id="counter">{v && <Seats v={v} />}{!show && <div class="deco" aria-hidden="true"><img src="/img/glass1.webp" alt="" /><img src="/img/glass0.webp" alt="" /></div>}</div>
+    <div id="counter" data-depth="22">{v && <Seats v={v} />}{!show && <div class="deco" aria-hidden="true"><img class="tap" src="/img/tap.webp" alt="" /><img class="cup" src="/img/cup.webp" alt="" /><img class="g1" src="/img/glass1.webp" alt="" /><img class="g0" src="/img/glass0.webp" alt="" /></div>}</div>
+    <div class="near" aria-hidden="true" data-depth="70"><img src="/img/candle.webp" alt="" /></div>
   </div>;
 }
 
@@ -360,3 +364,4 @@ vv?.addEventListener('resize', lift);
 vv?.addEventListener('scroll', lift);
 
 render(<App />, $('app'));
+depth.start();

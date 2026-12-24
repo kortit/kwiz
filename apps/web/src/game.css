@@ -13,12 +13,25 @@ input,select{accent-color:var(--brass)}
 .icon{flex:none;width:1.3em;height:1.3em;vertical-align:-.28em}
 
 /* the room */
-#room{position:fixed;inset:0;overflow:hidden;background:#071110 url(/img/wall.webp) center/cover}
+#room{position:fixed;inset:0;overflow:hidden;background:#071110}
+/* Far to near: wall, shelves, lamps, counter, candle. depth.ts slides them; walking up to the table brings the shelves closer. */
+.far,.wall,.shelves,#air{position:absolute;inset:0;pointer-events:none}
+.far{transition:scale 1.4s cubic-bezier(.3,0,.2,1),opacity 1.4s}
+.game .far{scale:1.07;opacity:.72}
+.wall,.shelves{inset:-16px -24px;background:url(/img/wall.webp) center/cover}
+.shelves{background-image:url(/img/bottles.webp)}
+#air{width:100%;height:100%}
+/* The lamps tell who is right, so what hangs behind them stays dark. */
+.far::after{content:'';position:absolute;inset:-16px -24px;background:linear-gradient(rgba(4,12,11,.84),rgba(4,12,11,.6) 20%,rgba(4,12,11,.12) 34%,transparent)}
+.near::before{content:'';position:absolute;left:-14vh;bottom:-16vh;width:62vh;height:62vh;background:radial-gradient(closest-side,rgba(255,176,86,.3),transparent)}
+.near{position:absolute;inset:auto 0 0;z-index:2;pointer-events:none;transition:opacity .8s,translate 1.2s}
+.near img{position:absolute;left:-1vw;bottom:-9vh;height:34vh}
+.game .near{opacity:0;translate:-60px 40px}
 .lamps,.seats{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));width:min(100%,calc(var(--n)*340px));margin:auto;padding:0 var(--gap)}
 .lamps{position:absolute;inset:0 0 auto;height:100%;pointer-events:none}
 .lamps.idle{width:min(100%,1440px);top:3vh}
 .lamps.idle .cord{top:-3vh;height:7vh}
-.lamp{position:relative}
+.lamp{position:relative;transform-origin:50% -40vh}
 .lamp img{position:absolute;left:50%;top:3vh;width:min(calc(var(--lamp)*1.25),112%);transform:translateX(-50%);aspect-ratio:5/4}
 .lamp .lit,.beam{transition:opacity .5s}
 .cord{position:absolute;left:50%;top:0;width:3px;height:4vh;margin-left:-1.5px;background:#0b0b0a}
@@ -27,17 +40,20 @@ input,select{accent-color:var(--brass)}
 .off .lit,.off .beam{opacity:0}
 .lamp.on .lit{animation:strike .7s}
 @keyframes strike{0%{opacity:0}18%{opacity:.8}28%{opacity:.2}50%,100%{opacity:1}}
-#counter{position:absolute;inset:auto 0 0;height:var(--wood);background:url(/img/counter.webp) top/var(--cw) auto no-repeat,#1c110a;transition:height .4s}
+#counter{position:absolute;inset:auto -32px -12px;height:calc(var(--wood) + 12px);padding:0 32px 12px;background:url(/img/counter.webp) top/calc(var(--cw) + 64px) auto no-repeat,#1c110a;transition:height .4s}
 .home #counter{--glass:16vh}
 .deco img{position:absolute;bottom:calc(100% - var(--cw)*.016);height:var(--glass)}
-.deco img:first-child{right:20%}.deco img:last-child{right:10%}
+.deco .tap{left:calc(50% - min(46vw,640px));height:21vh;bottom:calc(100% - var(--cw)*.019)}
+.deco .cup{right:calc(50% - min(17vw,250px));height:8vh}
+.deco .g1{right:calc(50% - min(33vw,470px))}
+.deco .g0{right:calc(50% - min(43vw,610px))}
 
 /* players */
 .seats{height:100%;list-style:none;margin:0 auto}
 .seat{position:relative;padding:0 4px;text-align:center}
 .glass{position:absolute;left:50%;bottom:calc(100% - var(--cw)*.016);height:var(--glass);aspect-ratio:4/5;transform:translateX(-50%)}
 .glass img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;object-position:bottom}
-.glass img,.deco img{filter:brightness(1.35)}
+.glass img,.deco [class^=g]{filter:brightness(1.35)}
 .full{clip-path:inset(0);transition:clip-path .9s .15s ease-in-out}
 .full.gone{clip-path:inset(100% 0 0)}
 .plate{display:flex;flex-direction:column;align-items:center;gap:2px;height:100%;padding:calc(var(--cw)*.042 + 6px) 0 8px}
@@ -247,7 +263,8 @@ em{font-style:normal;font-weight:600;font-variant-numeric:tabular-nums}
   .long{display:none}
   .home{--wood:9vh}
   .home #counter{--glass:9vh}
-  .deco img:first-child{right:64%}.deco img:last-child{right:14%}
+  .deco .tap{left:16px;height:12vh}.deco .cup{right:40%;height:5vh}.deco .g1{display:none}.deco .g0{right:30px}
+  .near{display:none}
   .lamps.idle{--n:1!important}
   .lamps.idle .lamp+.lamp{display:none}
   .lamp img{top:7vh}.cord{height:8vh}
@@ -262,7 +279,7 @@ em{font-style:normal;font-weight:600;font-variant-numeric:tabular-nums}
   .sign h1{font-size:72px}
   .sign .go{width:100%;margin-top:12px}
   .ways{order:-1;gap:12px;padding:0}
-  .ways button{flex:1;padding:12px 14px;background:rgba(5,20,18,.86);font-size:15px}
+  .ways button{flex:1;padding:12px 14px;background:#061714;font-size:15px}
   .ways b{font-size:23px}
   .rules{order:3}
   #card{top:calc(var(--lamp) + 8vh);max-height:calc(100dvh - var(--lamp) - var(--wood) - var(--glass) - 9vh);padding:16px 18px}

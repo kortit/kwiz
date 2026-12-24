@@ -175,7 +175,10 @@ the only accent. There are no mascots and no day version.
 - **A lamp is a player.** Each player has a hanging lamp and a glass on the counter. A right answer keeps the lamp
   on and the glass full. A wrong or missing answer switches it off and empties the glass. Words always say the same
   thing next to it, and counts are worded "bonnes réponses", never "lampes".
-- **Pieces, not scenes.** `art/tournee/pieces.py` renders the wall, the counter, the lamps and the glasses as separate
+- **Depth without a 3D engine.** The wall, the shelves of bottles, the counter and a blurred candle are separate layers.
+  `apps/web/src/depth.ts` slides near ones more than far ones, swings the lamps, and adds dust and steam. The shelves
+  come closer when a game opens. What hangs behind the lamps stays dark, so it is clear which ones are lit.
+- **Pieces, not scenes.** `art/tournee/pieces.py` renders every layer and object as separate
   pictures, and `art/tournee/build.sh` writes them for the site. The page places them for 1 to 12 players, so every
   screen size shares them.
 - **Phones** show lamps and glasses for up to four players. Beyond that, a list gives names, answers and points.
