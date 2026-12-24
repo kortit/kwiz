@@ -1,4 +1,4 @@
-# Kwiz — Game Design (draft v0.1)
+# Lampo — Game Design (draft v0.1)
 
 > Status: **proposal**, open for discussion. Decided on 2026-12-19: scoring, v1 twists, public matchmaking, guest play, visual direction (see §12).
 
@@ -82,6 +82,8 @@ If the best score is shared after the finale, one **number question** settles it
 - A tied player who doesn't answer loses to one who does. If only one is still at the table, they win.
 - Ties lower down are settled silently (§4). Players who joined late are unranked, so they can't be tied. No tie-break in solo practice.
 
+At the bar, only the lamps of players who can still win stay on, then only the closest one.
+
 The questions are our own, in `apps/server/estimates.json`. Each has one exact answer, a unit, and a source or a calculation.
 They must be stable over time or dated, and are left out when sources disagree.
 
@@ -119,7 +121,7 @@ The base improves the more people play.
 ## 6. Matchmaking
 
 ### Private rooms (*Salons privés*)
-- A host creates a room and gets a short code and a link (`kwiz.app/r/BX7K`). Friends join from any device.
+- A host creates a room and gets a short code and a link (`<site>/#BX7K`). Friends join from any device.
 - The host configures: number of laps, timer, themes (whitelist), difficulty, validation mode, which twists are on.
 - The game starts when the host presses start (minimum 2 players).
 
@@ -152,7 +154,7 @@ sees "*Cinéma, difficile, 4 points*" with the question.
 - **More jokers**, once per game: *Indice* (shows the first letter and the answer length, points halved), *Défi* (forces a harder
   question on one target player), *Bouclier* (the next joker isn't used up if you are wrong).
 - **Duel**: the two players with the closest scores get a head-to-head question in the final round.
-- **Daily challenge** (*Kwiz du jour*): 10 identical questions for everyone, played solo and async, with a daily leaderboard.
+- **Daily challenge** (*Tournée du jour*): 10 identical questions for everyone, played solo and async, with a daily leaderboard.
   It's cheap to run and good for retention.
 - **Reactions/emotes** during reveal, which matter for the social feel.
 
@@ -180,21 +182,23 @@ sees "*Cinéma, difficile, 4 points*" with the question.
 - No action needs precision or a hover, so mobile and desktop players are on equal terms. This is another reason
   to have no speed scoring, since typing on a phone is slower.
 
-## 11. Visual direction: the bistro *(decided)*
+## 11. Visual direction: a bar at night *(decided)*
 
-The whole game takes place in a French bistro, with warm evening or afternoon light. Other players are the
-customers at the zinc bar.
+Lampo takes place at one bar counter, at night: dark green, brass, marble and dark wood, with ivory text. Brass is
+the only accent. There are no mascots and no day version.
 
-- **Text lives in the room.** The menu is chalked on the blackboard, and players' answers appear on the slates they
-  hold. Anything that must stay readable or be typed into sits on a plain paper card.
-- **Rendered, then layered.** The room is a scripted Blender scene (`art/bistrot/scene.py`) rendered as four
-  layers of images. The browser moves the layers for depth and camera moves, and adds steam, dust and candlelight.
-  It needs no 3D engine, so phones get the same picture as desktop.
-- **Two framings**, landscape and portrait, each rendered separately rather than cropped.
-- **Customers react**: blink, write, happy, sad. Expressions are small face images laid over the customers.
-- Reduced-motion settings turn off the camera drift, blinking and particles.
+- **A lamp is a player.** Each player has a hanging lamp and a glass on the counter. A right answer keeps the lamp
+  on and the glass full. A wrong or missing answer switches it off and empties the glass. Words always say the same
+  thing next to it, and counts are worded "bonnes réponses", never "lampes".
+- **Pieces, not scenes.** `art/tournee/pieces.py` renders the wall, the counter, the lamps and the glasses as separate
+  pictures, and `art/tournee/build.sh` writes them for the site. The page places them for 1 to 12 players, so every
+  screen size shares them.
+- **Phones** show lamps and glasses for up to four players. Beyond that, a list gives names, answers and points.
+- **Home** keeps a panel on each side of the name. They hold the rules and the table code for now, and will make
+  room for progress and rankings.
+- Reduced-motion settings turn off every animation.
 
-Test page: `prototypes/bistrot/index.html`.
+The first look, a daytime bistro with customers, stays in `art/bistrot` and `prototypes/bistrot` for reference only.
 
 ## 12. Decisions log
 
@@ -207,6 +211,8 @@ Test page: `prototypes/bistrot/index.html`.
 | 2026-12-19 | Visual direction | Bistro, pre-rendered 3D in layers |
 | 2026-12-20 | Jokers | Replaced the ×2 wager: played during the question, with bonus points when opponents fail |
 | 2026-12-20 | Home page | Sign-in button and nickname always visible |
+| 2026-12-24 | Visual direction | A sober bar at night, replaces the first bistro. Each player is a lamp and a glass, each theme a bottle that fills with mastery. Scenes in `art/tournee/` |
+| 2026-12-24 | Name | **Lampo**, a flash in Italian, with a lamp in it: a player's lamp stays lit when they are right. "Kwiz" was a draft name; it only remains in Azure resources, browser storage keys and the repository, which players never see |
 | 2026-12-24 | Theme choice | Counted in laps, so everyone chooses equally often |
 | 2026-12-24 | Finale | *La dernière tournée*: the table votes for the theme, points count double |
 | 2026-12-24 | Joker bonus | Paid by the share of opponents who fail, no longer +2 for each |
@@ -224,7 +230,7 @@ Chosen by Claude to get the first version online, easy to change:
 | Difficulty pick | Free choice every time |
 | Joker | You must be right yourself to get the bonus. Paid by share, so it is worth the same at any table size. No answer counts as failing, but not for someone who left or lost their connection. A won contest takes the bonus back. No jokers in solo practice |
 | Nickname | Asked once, then kept on the device, and on the account for signed-in players |
-| More than 4 players | Three opponents at the bar, changing each round. Everyone is in the score strip and the answer list |
+| More than 4 players | Everyone has a lamp and a glass on a computer. Phones switch to the score strip and the answer list |
 | Solo practice | Added: ten questions alone, to try the game without friends |
 | Public queue | Built. Everyone gets the same settings: laps set by the table size, 30 s, vote, jokers. A silent player is skipped after 2 missed questions, and the game ends if only one player is left |
 

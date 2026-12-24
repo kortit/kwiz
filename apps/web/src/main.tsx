@@ -1,71 +1,32 @@
-import '@fontsource/caveat-brush/latin-400.css';
-import '@fontsource/cabin/latin-500.css';
-import '@fontsource/cabin/latin-700.css';
-import './room.css';
+import '@fontsource/federo/latin-400.css';
+import '@fontsource/figtree/latin-500.css';
+import '@fontsource/figtree/latin-600.css';
 import './game.css';
 import { render, type ComponentChildren } from 'preact';
 import { createPortal } from 'preact/compat';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { BANDS, JOKER_MAX, JOKER_MIN, lapsFor, MAX_LAPS, MAX_PLAYERS, MAX_TIES, MAX_TEXT, MIN_PUBLIC, toNumber, type Mode, type View } from '../../../packages/rules/game.ts';
+import { BANDS, JOKER_MAX, JOKER_MIN, lapsFor, MAX_LAPS, MAX_PLAYERS, MAX_TEXT, MAX_TIES, MIN_PUBLIC, toNumber, type Mode, type View } from '../../../packages/rules/game.ts';
 import { THEMES } from '../../../packages/rules/themes.ts';
 import * as account from './account.ts';
 import { act, clearError, comeBack, enter, leave, returning as isReturning, serverNow, subscribe, wake, type State } from './net.ts';
-import { Bell, Cross, Google, Joker as JokerIcon, Moon, Nothing, Pen, Sun, Tick } from './icons.tsx';
+import { Bell, Cross, Google, Joker as JokerIcon, Nothing, Pen, Tick } from './icons.tsx';
 import * as fx from './fx.ts';
-import * as scene from './scene.js';
+import { Lamps, num, place, Seats } from './room.tsx';
 
 const $ = (id: string) => document.getElementById(id)!;
 const BAND = { facile: 'Facile', moyen: 'Moyen', difficile: 'Difficile' } as const;
 const WORTH = { facile: '1 à 3 points', moyen: '3 ou 4 points', difficile: '4 ou 5 points' } as const;
 const pts = (n: number) => `${n} point${Math.abs(n) > 1 ? 's' : ''}`;
 const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0');
-/** 1 234,5 with spaces that never break. */
-const num = (n: number) => n.toLocaleString('fr-FR', { maximumFractionDigits: 3 });
 const list = (names: string[]) => names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} et ${names.at(-1)}`;
 const plain = (n: number) => String(n).replace('-', '−');
 /** French puts a space before ? ! : ; and it must never start a line. */
 const tidy = (s: string) => s.replace(/ ([?!:;»])/g, '\u00a0$1');
-const rank = (i: number) => (i ? `${i + 1}e` : '1er');
+/** Room for the players' names under the lamps. Keep in step with game.css. */
+const wide = matchMedia('(min-width: 900px) and (min-height: 600px)');
 const remember = (k: string, v?: string) => { try { if (v !== undefined) localStorage.setItem(k, v); return localStorage.getItem(k) ?? ''; } catch { return ''; } };
 
-type Player = View['players'][number];
 type Dialog = { kind: 'create' } | { kind: 'solo' } | { kind: 'public' } | { kind: 'join'; code: string } | { kind: 'me' };
-
-/** Players who share the win are all first. */
-const place = (v: View, p: Player) => (v.winners.includes(p.id) ? '1er' : rank(v.players.indexOf(p)));
-
-/* ------------------------------------------------ the customers at the bar */
-const SEATS = [1, 0, 2];  // Tom first, then Léa, then Inès
-function paint(v: View | null) {
-  if (!v) { for (const i of SEATS) { scene.write(i, '', ''); scene.feel(i, ''); } return; }
-  const others = v.players.filter(p => p.id !== v.you?.id && !p.left), me = v.players.find(p => p.id === v.you?.id);
-  // With more than three opponents, each round puts the next three in front.
-  const shift = others.length > 3 ? ((Math.max(1, v.round) - 1) * 3) % others.length : 0;
-  SEATS.forEach((seat, k) => {
-    const p: Player | undefined = k < others.length ? others[(k + shift) % others.length] : undefined;
-    if (!p) {
-      // Empty seats are regulars: they hold a blank slate, and react to you when you practise alone.
-      scene.write(seat, '', '');
-      scene.feel(seat, v.solo && v.phase === 'reveal' && me?.answer ? (me.answer.verdict === 'ok' ? 'happy' : 'sad') : '');
-      return;
-    }
-    const a = p.answer, joker = p.joker ? ' joked' : '';
-    if (!p.connected) scene.write(seat, p.name, 'absent', 'wait');
-    else if (p.watching) scene.write(seat, p.name, 'regarde', 'wait');
-    else if (v.phase === 'choice' && v.finale) scene.write(seat, p.name, p.locked ? 'a voté' : 'vote…', 'wait');
-    else if (v.phase === 'choice') scene.write(seat, p.name, p.id === v.masterId ? 'choisit…' : '', 'wait');
-    else if (v.phase === 'question') scene.write(seat, p.name, p.locked ? 'prêt !' : '…', 'wait' + joker);
-    else if (v.phase === 'vote') scene.write(seat, p.name, '?', 'wait' + joker);
-    else if (v.phase === 'reveal') scene.write(seat, p.name, a?.text || 'rien', (a?.verdict === 'ok' ? 'yes' : a?.verdict === 'none' ? 'wait' : 'no') + joker);
-    else if (v.phase === 'guess') scene.write(seat, p.name, p.locked ? 'prêt !' : '…', 'wait');
-    else if (v.phase === 'closest') scene.write(seat, p.name, p.guess === null ? 'rien' : num(p.guess), v.tie!.closest.includes(p.id) && p.guess !== null ? 'yes' : 'wait');
-    else if (v.phase === 'final') scene.write(seat, p.name, p.late ? pts(p.score) : place(v, p), 'yes place');
-    else scene.write(seat, p.name, '');
-    scene.feel(seat, (v.phase === 'question' || v.phase === 'guess') && !p.locked && p.connected && !p.watching ? 'write'
-      : v.phase === 'reveal' && a ? (a.verdict === 'ok' ? 'happy' : 'sad') : v.phase === 'closest' ? (v.tie!.closest.includes(p.id) ? 'happy' : v.tie!.pids.includes(p.id) ? 'sad' : '')
-        : v.phase === 'final' && place(v, p) === '1er' ? 'happy' : '');
-  });
-}
 
 /* ------------------------------------------------ small parts */
 function Clock({ v, bar }: { v: View; bar?: number }) {
@@ -104,7 +65,7 @@ function Door({ d, me, rename, busy, error, close }: { d: Dialog; me: Me; rename
     <Name value={name} set={setName} label={d.kind === 'public' ? 'Ton pseudo, visible de tous' : undefined} />
     {error && <p class="error" role="alert">{error}</p>}
     <div class="row">
-      <button class="go" disabled={busy}>{busy ? 'Le bistrot ouvre…' : { create: 'Ouvrir la table', solo: 'Commencer', public: 'Trouver une table', join: "S'asseoir", me: '' }[d.kind]}</button>
+      <button class="go" disabled={busy}>{busy ? 'Le bar ouvre…' : { create: 'Ouvrir la table', solo: 'Commencer', public: 'Trouver une table', join: "S'asseoir", me: '' }[d.kind]}</button>
       <button type="button" class="quiet" onClick={close}>Retour</button>
     </div>
   </form>;
@@ -157,7 +118,7 @@ function Lobby({ v }: { v: View }) {
   const link = `${location.origin}/#${v.code}`;
   const share = async () => {
     try {
-      if (navigator.share && matchMedia('(pointer: coarse)').matches) return await navigator.share({ title: 'Kwiz', text: `Rejoins ma table, code ${v.code}`, url: link });
+      if (navigator.share && matchMedia('(pointer: coarse)').matches) return await navigator.share({ title: 'Lampo', text: `Rejoins ma table, code ${v.code}`, url: link });
       await navigator.clipboard.writeText(link);
       setCopied(true); setTimeout(() => setCopied(false), 2500);
     } catch { /* closed by the player */ }
@@ -169,7 +130,7 @@ function Lobby({ v }: { v: View }) {
   return <>
     <div class="invite"><div><small>Code de la table</small><strong>{v.code}</strong></div><button class="quiet" onClick={share}>{copied ? 'Lien copié' : 'Inviter'}</button></div>
     <ul class="people">{v.players.map(p => <li class={p.connected ? '' : 'off'}>{p.name}{p.id === v.hostId && <small> hôte</small>}{p.id === v.you?.id && <small> toi</small>}</li>)}</ul>
-    <details open={scene.wide.matches}><summary>Réglages : {name(laps)}, soit {v.total} manches, {o.seconds} s{o.themes.length < Object.keys(THEMES).length ? `, ${o.themes.length} thèmes` : ''}</summary>
+    <details open={wide.matches}><summary>Réglages : {name(laps)}, soit {v.total} manches, {o.seconds}&nbsp;s{o.themes.length < Object.keys(THEMES).length ? `, ${o.themes.length} thèmes` : ''}</summary>
       {!host && <p class="hint">Seul l'hôte peut les changer.</p>}
       <div class="options">
         <label>Tournées, un choix de thème chacun{pick('laps', Array.from({ length: MAX_LAPS + 1 }, (_, i) => i), n => (n ? name(n) : `Automatique (${name(auto)})`))}</label>
@@ -194,7 +155,7 @@ function LastRound({ v }: { v: View }) {
     <h2>{you.watching ? 'La table vote pour le thème' : 'Vote pour le thème'}</h2>
     <div class="picks poll">{v.offered.map((t, i) => <button disabled={you.watching} aria-pressed={you.pick === t} onClick={() => act({ t: 'theme', theme: t })}>{THEMES[t].name}<small>{v.tally[i]} voix</small></button>)}</div>
     <p class="ribbon"><Bell /><b>Points doublés</b><span>Question moyenne. Le bonus du joker ne double pas.</span></p>
-    {ringing && createPortal(<div class="slam" aria-hidden="true"><div class="jcard bell" ref={card}><i /><Bell /><b>Dernière tournée !</b></div></div>, document.body)}</>;
+    {ringing && createPortal(<div class="slam" aria-hidden="true"><div class="jcard bell" ref={card}><i /><Bell /><b>Dernière tournée{'\u00a0'}!</b></div></div>, document.body)}</>;
 }
 
 /** Theme and difficulty in one go: three themes, three difficulties each. */
@@ -207,7 +168,7 @@ function Choice({ v }: { v: View }) {
       : <><Waiting>{who} choisit le thème et la difficulté.</Waiting><p class="offers">{v.offered.map(t => <span>{THEMES[t].name}</span>)}</p></>}</>;
 }
 
-const About = ({ v }: { v: View }) => <>{THEMES[v.theme]?.name}, {BAND[v.band].toLowerCase()}, {pts(v.question!.points)}{v.finale && ' (doublés)'}</>;
+const About = ({ v }: { v: View }) => <><span class="long">{v.finale ? 'La dernière tournée' : `Manche ${v.round} sur ${v.total}`}, </span>{THEMES[v.theme]?.name}, {BAND[v.band].toLowerCase()}, {pts(v.question!.points)}{v.finale && ' (doublés)'}</>;
 
 /** Played while the question is open. The big card lands on the screen, then the ribbon stays. */
 function Joker({ v }: { v: View }) {
@@ -263,16 +224,16 @@ function Reveal({ v }: { v: View }) {
   const me = v.players.find(p => p.id === v.you?.id), a = me?.answer, ready = v.ready.includes(v.you?.id ?? ''), [reported, setReported] = useState(false), banner = useRef<HTMLDivElement>(null);
   const how = a?.verdict === 'ok' ? 'good' : a?.verdict === 'wrong' ? 'bad' : 'none';
   useEffect(() => { if (a && how !== 'none') fx.play(how, banner.current, a.bonus > 0 || a.rare); }, []);
-  const scores = v.players.filter(p => !p.late).map(p => p.score), top = Math.max(...scores), tied = !v.solo && v.finale && scores.filter(s => s === top).length > 1;
-  const title = how === 'good' ? (a!.bonus ? 'Joker gagnant !' : a!.rare ? 'Trouvaille !' : 'Bien vu !') : a?.verdict === 'none' ? 'Pas de réponse' : 'Raté !';
+  const title = how === 'good' ? (a!.bonus ? 'Joker gagnant\u00a0!' : a!.rare ? 'Trouvaille\u00a0!' : 'Bien vu\u00a0!') : a?.verdict === 'none' ? 'Pas de réponse' : 'Raté\u00a0!';
   const more = how !== 'good' ? (a?.joker ? 'Le joker est perdu.' : '')
     : [v.finale && 'Points doublés.', a!.rare && 'Personne d\'autre ne l\'avait.', a!.bonus > 0 && `Bonus du joker : +${a!.bonus}.`, a!.joker && !a!.bonus && 'Trop peu de joueurs ont raté : pas de bonus.'].filter(Boolean).join(' ');
+  const scores = v.players.filter(p => !p.late).map(p => p.score), top = Math.max(...scores), tied = !v.solo && v.finale && scores.filter(s => s === top).length > 1;
   const others = v.players.filter(p => p.answer && p.id !== me?.id);
   return <><Head v={v}><About v={v} /></Head>
+    <p class="question">{tidy(v.question!.text)}</p>
+    <p class="truth big" style={{ '--n': Math.max(6, v.question!.answer!.length) }}>{v.question!.answer}</p>
     {a && <div class={`verdict ${how}`} role="status" ref={banner}>{how === 'good' ? <Tick /> : how === 'bad' ? <Cross /> : <Nothing />}
       <div><b>{title}</b>{more && <small>{more}</small>}</div>{(a.gain !== 0 || how !== 'none') && <em>{a.joker && <JokerIcon />}{signed(a.gain)}</em>}</div>}
-    <p class="question">{tidy(v.question!.text)}</p>
-    <p class="truth big">{v.question!.answer}</p>
     {a?.verdict === 'wrong' && <p class="yours">Tu avais écrit « <s>{a.text}</s> ».</p>}
     {others.length > 0 && <ul class="answers">{others.map(p => { const o = p.answer!, right = o.verdict === 'ok'; return <li class={right ? 'right' : ''}>{right ? <Tick /> : o.verdict === 'none' ? <Nothing /> : <Cross />}<b>{p.name}</b>
       <span class={right ? '' : o.text ? 'miss' : 'hint'}>{o.text || 'rien'}</span><em class={o.gain > 0 ? 'up' : o.gain < 0 ? 'down' : ''}>{o.joker && <JokerIcon />}{signed(o.gain)}</em></li>; })}</ul>}
@@ -321,24 +282,24 @@ function Closest({ v }: { v: View }) {
   useEffect(() => { const w = setTimeout(() => { if (won?.id === me) fx.play('good', line.current, true); }, 1300); return () => clearTimeout(w); }, []);
   // The square root spreads out the close ones, which one wild guess would otherwise crush together.
   const lanes: number[] = [], spots = [...given].map(x => ({ ...x, at: 50 + (far ? 44 * Math.sign(x.p.guess! - truth) * Math.sqrt(x.off / far) : 0) })).sort((a, b) => a.at - b.at)
-    .map(x => { let k = lanes.findIndex(end => x.at - end > 9); if (k < 0) k = lanes.length; lanes[k] = x.at; return { ...x, lane: k }; });
+    .map(x => { let k = lanes.findIndex(end => x.at - end > (wide.matches ? 5 : 11)); if (k < 0) k = lanes.length; lanes[k] = x.at; return { ...x, lane: k }; });
   const title = won ? (won.id === me ? 'Tu gagnes la partie !' : `${won.name} gagne la partie !`)
     : !t.closest.length ? 'Fin de la partie' : v.tie!.n >= MAX_TIES ? 'Victoire partagée !' : given.some(x => x.in) ? 'Aussi proches l\'un que l\'autre !' : 'Aucune réponse à départager';
   return <><Head v={v}>Le plus proche gagne</Head>
     <p class="question">{tidy(q.text)}</p>
     <div class="ruler" ref={line} style={{ '--lanes': Math.max(1, lanes.length) }} aria-hidden="true">
       {spots.map(x => <span class={`dot ${x.in ? 'in' : ''} ${x.best ? 'best' : ''}`} style={{ left: `${x.at}%`, '--lane': x.lane }}>{x.p.name.slice(0, 2)}</span>)}<i /></div>
-    <p class="truth big landed">{num(truth)} {q.unit}</p>
+    <p class="truth landed">{num(truth)} {q.unit}</p>
     <div role="status"><h2 class="outcome">{title}</h2></div>
-    <ul class="answers gaps">{all.map(({ p, off, best, in: tied }) => <li class={best ? 'right' : tied ? '' : 'fun'}>{best ? <Tick /> : <Nothing />}<b>{p.id === me ? 'Toi' : p.name}</b>
+    <ul class="answers">{all.map(({ p, off, best, in: tied }) => <li class={best ? 'right' : tied ? '' : 'hint'}>{best ? <Tick /> : <Nothing />}<b>{p.id === me ? 'Toi' : p.name}</b>
       <span class={p.guess === null ? 'hint' : ''}>{p.guess === null ? 'rien' : num(p.guess)}{!tied && <small> pour le plaisir</small>}</span><em>{off === Infinity ? '' : off ? `à ${num(off)}` : 'pile !'}</em></li>)}</ul>
     {!v.you?.watching && <button class="go wide" disabled={ready} onClick={() => act({ t: 'ready' })}>{ready ? 'On attend les autres' : t.closest.length > 1 && t.n < MAX_TIES ? 'Question suivante' : 'Voir le classement'}</button>}</>;
 }
 
 function Final({ v }: { v: View }) {
   const host = v.hostId === v.you?.id, me = v.players.findIndex(p => p.id === v.you?.id), max = v.total;
-  return <><h2>{v.solo ? `Terminé : ${pts(v.players[0]?.score ?? 0)}` : v.winners.length > 1 ? `Victoire partagée entre ${list(v.players.filter(p => v.winners.includes(p.id)).map(p => (p.id === v.you?.id ? 'toi' : p.name)))} !` : me === 0 ? 'Tu gagnes la partie !' : `${v.players[0]?.name} gagne la partie !`}</h2>
-    <ol class="ranks">{v.players.map(p => <li class={p.id === v.you?.id ? 'me' : ''}><b>{p.late ? '–' : place(v, p)}</b><span>{p.name}{p.late && <small> arrivé en cours</small>}{v.winners.length === 1 && v.winners[0] === p.id && <small> au plus proche</small>}</span><small>{p.correct} sur {max}</small><em>{plain(p.score)}</em></li>)}</ol>
+  return <><h2>{v.solo ? `Terminé : ${pts(v.players[0]?.score ?? 0)}` : v.winners.length > 1 ? `Victoire partagée entre ${list(v.players.filter(p => v.winners.includes(p.id)).map(p => (p.id === v.you?.id ? 'toi' : p.name)))}\u00a0!` : me === 0 ? 'Tu gagnes la partie\u00a0!' : `${v.players[0]?.name} gagne la partie\u00a0!`}</h2>
+    <ol class="ranks">{v.players.map((p, i) => <li class={p.id === v.you?.id ? 'me' : ''}><b>{p.late ? '–' : place(v, p, i)}</b><span>{p.name}{p.late && <small> arrivé en cours</small>}{v.winners.length === 1 && v.winners[0] === p.id && <small> au plus proche</small>}</span><small>{p.correct} sur {max}</small><em>{plain(p.score)}</em></li>)}</ol>
     <div class="row">{host || v.public ? <button class="go" onClick={() => act({ t: 'again' })}>{v.solo ? 'Rejouer' : 'Rejouer ensemble'}</button> : <Waiting>{v.players.find(p => p.id === v.hostId)?.name} peut relancer une partie.</Waiting>}
       <button class="quiet" onClick={leave}>Quitter</button></div></>;
 }
@@ -348,7 +309,7 @@ function Card({ v }: { v: View }) {
   switch (v.phase) {
     case 'lobby': return v.public ? <Hall v={v} /> : <Lobby v={v} />;
     case 'choice': return v.finale ? <LastRound v={v} /> : <Choice v={v} />;
-    case 'loading': return <Waiting>{v.tie ? 'Égalité en tête ! On départage.' : 'La question arrive.'}</Waiting>;
+    case 'loading': return <Waiting>{v.tie ? 'Égalité en tête\u00a0! On départage.' : 'La question arrive.'}</Waiting>;
     case 'guess': return <Guess key={v.tie!.n} v={v} />;
     case 'closest': return <Closest key={v.tie!.n} v={v} />;
     case 'question': return <Ask key={v.question!.id} v={v} />;
@@ -360,30 +321,34 @@ function Card({ v }: { v: View }) {
 
 /* ------------------------------------------------ top bar and menu */
 function Top({ v, link, me, open }: { v: View | null; link: State['link']; me: Me | null; open: () => void }) {
-  const [day, setDay] = useState(() => remember('kwiz.day') === '1'), [sure, setSure] = useState(false);
-  useEffect(() => { scene.light(day); remember('kwiz.day', day ? '1' : '0'); }, [day]);
+  const [sure, setSure] = useState(false);
   useEffect(() => { if (sure) { const t = setTimeout(() => setSure(false), 3000); return () => clearTimeout(t); } }, [sure]);
   const playing = v && v.phase !== 'lobby' && v.phase !== 'final';
-  return <><div class="bar">
-    {v && <button class="pill" onClick={() => (sure || !playing ? leave() : setSure(true))}>{sure ? 'Vraiment ?' : 'Quitter'}</button>}
+  return <div id="top"><div class="bar">
+    {v && <button class="plain" onClick={() => (sure || !playing ? leave() : setSure(true))}>{sure ? 'Vraiment ?' : 'Quitter'}</button>}
     {playing && <ul class="scores" aria-label="Scores">{[...v.players].sort((a, b) => b.score - a.score).map(p => <li key={p.id} class={`${p.id === v.you?.id ? 'me' : ''} ${p.connected ? '' : 'off'}`}>{p.name} <b>{plain(p.score)}</b></li>)}</ul>}
-    {me && (me.name || me.signed) && <button class="pill who" aria-label={`Ton profil, ${me.name}`} onClick={open}><span>{me.name || 'Choisis ton pseudo'}</span><Pen /></button>}
     <span class="end" />
-    {me && !me.signed && account.ready && <button class="pill google" onClick={() => { account.goToGoogle('menu').catch(open); }}><Google /><span>Se connecter<span class="long"> avec Google</span></span></button>}
-    <button class={`pill round ${playing ? 'spare' : ''}`} title={day ? 'Passer au soir' : "Passer à l'après-midi"} aria-label={day ? 'Passer au soir' : "Passer à l'après-midi"} onClick={() => setDay(!day)}>{day ? <Moon /> : <Sun />}</button></div>
-    {link === 'lost' && <p class="lost" role="alert">Connexion perdue, on te ramène à ta table…</p>}</>;
+    {me && (me.name || me.signed) && <button class="plain who" aria-label={`Ton profil, ${me.name}`} onClick={open}><span>{me.name || 'Choisis ton pseudo'}</span><Pen /></button>}
+    {me && !me.signed && account.ready && <button class="google" onClick={() => { account.goToGoogle('menu').catch(open); }}><Google /><span>Se connecter<span class="long"> avec Google</span></span></button>}</div>
+    {link === 'lost' && <p class="lost" role="alert">Connexion perdue, on te ramène à ta table…</p>}</div>;
 }
 
 function Menu({ open }: { open: (d: Dialog) => void }) {
-  const [small, setSmall] = useState(innerWidth / innerHeight < .85), [code, setCode] = useState('');
-  useEffect(() => { const f = () => setSmall(innerWidth / innerHeight < .85); addEventListener('resize', f); return () => removeEventListener('resize', f); }, []);
-  const join = <form id="join" onSubmit={e => { e.preventDefault(); open({ kind: 'join', code: code.trim() }); }}>
-    <label class="sr" for="code">Code de la table</label><input id="code" value={code} onInput={e => setCode(e.currentTarget.value.toUpperCase())} placeholder="Code de la table" autoComplete="off" autoCapitalize="characters" spellcheck={false} maxLength={8} /><button>S'asseoir</button></form>;
-  return <>{createPortal(<><h1>Kwiz, au menu</h1>
-    {account.ready && <button onClick={() => open({ kind: 'public' })}>Salon public<small>Avec des inconnus, dès {MIN_PUBLIC} joueurs</small></button>}
-    <button onClick={() => open({ kind: 'create' })}>Ouvrir une table<small>Une partie privée entre amis, de 2 à {MAX_PLAYERS}</small></button>
-    <button onClick={() => open({ kind: 'solo' })}>S'entraîner seul<small>Dix questions au comptoir, sans adversaire</small></button>
-    {!small && join}</>, $('board'))}{small && createPortal(join, $('dock'))}</>;
+  const [code, setCode] = useState('');
+  return <main id="menu">
+    <section class="panel rules"><h2>Comment on joue</h2><ol>
+      <li>Une question arrive, et chacun écrit sa réponse.</li>
+      <li>Si tu as juste, ta lampe reste allumée. Sinon, elle s'éteint et ton verre se vide.</li>
+      <li>Sûr de toi ? Joue un joker : plus les autres ratent, plus il rapporte.</li></ol></section>
+    <section class="panel sign"><h1>Lampo</h1>
+      {account.ready ? <><button class="go" onClick={() => open({ kind: 'public' })}>Entrer au salon public</button><p>Avec des inconnus, dès {MIN_PUBLIC} joueurs</p></>
+        : <><button class="go" onClick={() => open({ kind: 'create' })}>Ouvrir une table</button><p>Une partie privée, de 2 à {MAX_PLAYERS}</p></>}</section>
+    <section class="panel"><h2>Rejoindre une table</h2>
+      <form id="join" onSubmit={e => { e.preventDefault(); open({ kind: 'join', code: code.trim() }); }}>
+        <label for="code">Le code que ton ami t'a donné</label><div><input id="code" value={code} onInput={e => setCode(e.currentTarget.value.toUpperCase())} placeholder="Code" autoComplete="off" autoCapitalize="characters" spellcheck={false} maxLength={8} /><button class="quiet">S'asseoir</button></div></form></section>
+    <nav class="ways">{account.ready && <button onClick={() => open({ kind: 'create' })}><b>Entre amis</b><span>Une table privée, de 2 à {MAX_PLAYERS}</span></button>}
+      <button onClick={() => open({ kind: 'solo' })}><b>En solo</b><span>Dix questions, sans adversaire</span></button></nav>
+  </main>;
 }
 
 function App() {
@@ -418,9 +383,8 @@ function App() {
   const v = s.view, back = s.link === 'opening' && !dialog, returning = isReturning(), show = !!(v || dialog || back || signing || s.error);
   useEffect(() => { if (s.signin) { setNote('Ta connexion a expiré. Reconnecte-toi.'); setDialog({ kind: 'public' }); } }, [s.signin]);
   useEffect(() => { if (v) setDialog(null); }, [!!v]);
-  useEffect(() => { scene.play(show); }, [show]);
-  useEffect(() => { paint(v); document.body.classList.toggle('last', !!v?.finale && v.phase !== 'final'); }, [v]);
-  useEffect(() => { $('card').scrollTop = 0; }, [v?.phase, v?.round, v?.tie?.n]);
+  const card = useRef<HTMLElement>(null);
+  useEffect(() => { if (card.current) card.current.scrollTop = 0; }, [v?.phase, v?.round, v?.tie?.n]);
   const close = () => { setDialog(null); setNote(''); if (s.link !== 'idle') leave(); clearError(); };
   const open = (d: Dialog) => {
     clearError(); setNote('');
@@ -430,20 +394,23 @@ function App() {
     setDialog(null);
     toEntry(d, me.name, d.kind === 'join' ? d.code : '');
   };
-  return <><Menu open={open} />
-    {createPortal(<Top v={v} link={s.link} me={show ? null : me} open={() => { setNote(''); setDialog({ kind: 'me' }); }} />, $('top'))}
-    {createPortal(v ? <Card v={v} /> : signing ? <Waiting>Connexion en cours…</Waiting>
-      : dialog?.kind === 'me' ? <Profile me={me} rename={rename} signedOut={signedOut} error={note} setError={setNote} close={close} />
-      : dialog?.kind === 'public' && !me.signed ? <SignIn error={note || s.error} setError={setNote} close={close} />
-      : dialog ? <Door key={dialog.kind} d={dialog} me={me} rename={rename} busy={s.link === 'opening'} error={note || s.error} close={close} />
-      : s.error ? <><h2>{s.error}</h2><div class="row"><button class="go" onClick={close}>Retour au menu</button></div></> : back ? <><Waiting>{returning ? 'On retrouve ta table…' : 'Le bistrot ouvre…'}</Waiting>{!returning && <button class="quiet" onClick={close}>Retour</button>}</> : null, $('card'))}</>;
+  const inside = v ? <Card v={v} /> : signing ? <Waiting>Connexion en cours…</Waiting>
+    : dialog?.kind === 'me' ? <Profile me={me} rename={rename} signedOut={signedOut} error={note} setError={setNote} close={close} />
+    : dialog?.kind === 'public' && !me.signed ? <SignIn error={note || s.error} setError={setNote} close={close} />
+    : dialog ? <Door key={dialog.kind} d={dialog} me={me} rename={rename} busy={s.link === 'opening'} error={note || s.error} close={close} />
+    : s.error ? <><h2>{s.error}</h2><div class="row"><button class="go" onClick={close}>Retour au menu</button></div></> : back ? <><Waiting>{returning ? 'On retrouve ta table…' : 'Le bar ouvre…'}</Waiting>{!returning && <button class="quiet" onClick={close}>Retour</button>}</> : null;
+  return <div id="room" class={`${show ? 'game' : 'home'} ${v ? `at-${v.phase}` : ''} ${v && v.players.length > 4 ? 'many' : ''} ${v?.finale && v.phase !== 'final' ? 'last' : ''}`}>
+    <Lamps v={v} />
+    <Top v={v} link={s.link} me={show ? null : me} open={() => { setNote(''); setDialog({ kind: 'me' }); }} />
+    {show ? <section id="card" class="panel" ref={card} aria-label="Table de jeu">{inside}</section> : <Menu open={open} />}
+    <div id="counter">{v && <Seats v={v} />}{!show && <div class="deco" aria-hidden="true"><img src="/img/glass1.webp" alt="" /><img src="/img/glass0.webp" alt="" /></div>}</div>
+  </div>;
 }
 
 // Phone keyboards cover the page without resizing it: lift the card above them.
 const vv = window.visualViewport;
-const lift = () => { document.documentElement.style.setProperty('--kb', `${Math.max(0, Math.round(innerHeight - vv!.height - vv!.offsetTop))}px`); };
+const lift = () => { const kb = Math.max(0, Math.round(innerHeight - vv!.height - vv!.offsetTop)); document.documentElement.style.setProperty('--kb', `${kb}px`); document.documentElement.classList.toggle('typing', kb > 120); };
 vv?.addEventListener('resize', lift);
 vv?.addEventListener('scroll', lift);
 
-render(<App />, document.createElement('div'));
-scene.layout();
+render(<App />, $('app'));

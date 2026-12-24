@@ -1,7 +1,7 @@
-# Kwiz — Architecture (v0.2)
+# Lampo — Architecture (v0.2)
 
 > Status: **first version online** since 2026-12-19: private rooms with guests, and solo practice. Google sign-in and the
-> public queue are built, and go online once Kwiz is registered with Google (`infra/google-client-id`). Rules come from
+> public queue are built, and go online once the game is registered with Google (`infra/google-client-id`). Rules come from
 > [game-design.md](game-design.md).
 
 ## 1. What drives the design
@@ -176,7 +176,7 @@ flowchart LR
 
 | Done | Next |
 |---|---|
-| Rules, with tests | Register Kwiz with Google |
+| Rules, with tests | Register the game with Google |
 | Private rooms, solo practice, reconnection | Profiles, history, questions already seen |
 | Questions in Cosmos, releases from GitHub | Screen to moderate reports and alias candidates |
 | Robot players for testing | Load test |
