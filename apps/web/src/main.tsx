@@ -239,6 +239,19 @@ function Reveal({ v }: { v: View }) {
   const me = v.players.find(p => p.id === v.you?.id), a = me?.answer, ready = v.ready.includes(v.you?.id ?? ''), [reported, setReported] = useState(false), banner = useRef<HTMLDivElement>(null);
   const how = a?.verdict === 'ok' ? 'good' : a?.verdict === 'wrong' ? 'bad' : 'none';
   useEffect(() => { if (a && how !== 'none') fx.play(how, banner.current, a.bonus > 0 || a.rare); }, []);
+  const shown = useRef(Date.now()), next = !v.you?.watching && !ready;
+  useEffect(() => {
+    if (!next) return;
+    const key = (e: KeyboardEvent) => {
+      // A focused button already answers to the space bar.
+      if (e.code !== 'Space' || (e.target as Element).closest('button,input,select,summary')) return;
+      e.preventDefault();
+      // Someone still typing when time ran out must not skip the reveal.
+      if (!e.repeat && Date.now() - shown.current > 1000) act({ t: 'ready' });
+    };
+    addEventListener('keydown', key);
+    return () => removeEventListener('keydown', key);
+  }, [next]);
   const title = how === 'good' ? (a!.bonus ? 'Joker gagnant !' : a!.rare ? 'Trouvaille !' : 'Bien vu !') : a?.verdict === 'none' ? 'Pas de réponse' : 'Raté !';
   const more = how !== 'good' ? (a?.joker ? 'Le joker est perdu.' : '')
     : [a!.rare && 'Personne d\'autre ne l\'avait.', a!.bonus > 0 && `Bonus du joker : +${a!.bonus}.`, a!.joker && !a!.bonus && 'Personne n\'a raté : pas de bonus.'].filter(Boolean).join(' ');
@@ -252,7 +265,7 @@ function Reveal({ v }: { v: View }) {
     {others.length > 0 && <ul class="answers">{others.map(p => { const o = p.answer!, right = o.verdict === 'ok'; return <li class={right ? 'right' : ''}>{right ? <Tick /> : o.verdict === 'none' ? <Nothing /> : <Cross />}<b>{p.name}</b>
       <span class={right ? '' : o.text ? 'miss' : 'hint'}>{o.text || 'rien'}</span><em class={o.gain > 0 ? 'up' : o.gain < 0 ? 'down' : ''}>{o.joker && <JokerIcon />}{signed(o.gain)}</em></li>; })}</ul>}
     <div class="row">
-      {!v.you?.watching && <button class="go" disabled={ready} onClick={() => act({ t: 'ready' })}>{ready ? 'On attend les autres' : v.round === v.options.rounds ? 'Voir le classement' : 'Manche suivante'}</button>}
+      {!v.you?.watching && <button class="go" disabled={ready} aria-keyshortcuts="Space" onClick={() => act({ t: 'ready' })}>{ready ? 'On attend les autres' : v.round === v.options.rounds ? 'Voir le classement' : 'Manche suivante'}</button>}
       {v.you?.canContest && <button class="quiet" onClick={() => act({ t: 'contest' })}>Contester</button>}
       {v.you?.contested && <span class="hint">On vote juste après.</span>}
       <button class="link" disabled={reported} onClick={() => { act({ t: 'report' }); setReported(true); }}>{reported ? 'Merci, c\'est noté' : 'Signaler la question'}</button>
