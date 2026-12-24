@@ -146,7 +146,7 @@ function Lobby({ v }: { v: View }) {
   const link = `${location.origin}/#${v.code}`;
   const share = async () => {
     try {
-      if (navigator.share && matchMedia('(pointer: coarse)').matches) return await navigator.share({ title: 'Kwiz', text: `Rejoins ma table, code ${v.code}`, url: link });
+      if (navigator.share && matchMedia('(pointer: coarse)').matches) return await navigator.share({ title: 'Lampo', text: `Rejoins ma table, code ${v.code}`, url: link });
       await navigator.clipboard.writeText(link);
       setCopied(true); setTimeout(() => setCopied(false), 2500);
     } catch { /* closed by the player */ }
@@ -306,7 +306,7 @@ function Menu({ open }: { open: (d: Dialog) => void }) {
   useEffect(() => { const f = () => setSmall(innerWidth / innerHeight < .85); addEventListener('resize', f); return () => removeEventListener('resize', f); }, []);
   const join = <form id="join" onSubmit={e => { e.preventDefault(); open({ kind: 'join', code: code.trim() }); }}>
     <label class="sr" for="code">Code de la table</label><input id="code" value={code} onInput={e => setCode(e.currentTarget.value.toUpperCase())} placeholder="Code de la table" autoComplete="off" autoCapitalize="characters" spellcheck={false} maxLength={8} /><button>S'asseoir</button></form>;
-  return <>{createPortal(<><h1>Kwiz, au menu</h1>
+  return <>{createPortal(<><h1>Lampo, au menu</h1>
     {account.ready && <button onClick={() => open({ kind: 'public' })}>Salon public<small>Avec des inconnus, dès {MIN_PUBLIC} joueurs</small></button>}
     <button onClick={() => open({ kind: 'create' })}>Ouvrir une table<small>Une partie privée entre amis, de 2 à {MAX_PLAYERS}</small></button>
     <button onClick={() => open({ kind: 'solo' })}>S'entraîner seul<small>Dix questions au comptoir, sans adversaire</small></button>

@@ -1,4 +1,4 @@
-# Kwiz — Game Design (draft v0.1)
+# Lampo — Game Design (draft v0.1)
 
 > Status: **proposal**, open for discussion. Decided on 2026-12-19: scoring, v1 twists, public matchmaking, guest play, visual direction (see §12).
 
@@ -82,7 +82,7 @@ The base improves the more people play.
 ## 6. Matchmaking
 
 ### Private rooms (*Salons privés*)
-- A host creates a room and gets a short code and a link (`kwiz.app/r/BX7K`). Friends join from any device.
+- A host creates a room and gets a short code and a link (`<site>/#BX7K`). Friends join from any device.
 - The host configures: number of rounds, timer, themes (whitelist), difficulty, validation mode, which twists are on.
 - The game starts when the host presses start (minimum 2 players).
 
@@ -118,7 +118,7 @@ sees "*Cinéma, difficile, 4 points*" with the question.
 - **More jokers**, once per game: *Indice* (shows the first letter and the answer length, points halved), *Défi* (forces a harder
   question on one target player), *Bouclier* (the next joker isn't used up if you are wrong).
 - **Duel**: the two players with the closest scores get a head-to-head question in the final round.
-- **Daily challenge** (*Kwiz du jour*): 10 identical questions for everyone, played solo and async, with a daily leaderboard.
+- **Daily challenge** (*Tournée du jour*): 10 identical questions for everyone, played solo and async, with a daily leaderboard.
   It's cheap to run and good for retention.
 - **Reactions/emotes** during reveal, which matter for the social feel.
 
@@ -173,7 +173,8 @@ Test page: `prototypes/bistrot/index.html`.
 | 2026-12-19 | Visual direction | Bistro, pre-rendered 3D in layers |
 | 2026-12-20 | Jokers | Replaced the ×2 wager: played during the question, with bonus points when opponents fail |
 | 2026-12-20 | Home page | Sign-in button and nickname always visible |
-| 2026-12-24 | Visual direction | *Tournée générale*, a sober bar at night, replaces the first bistro. Each player is a lamp and a glass, each theme a bottle that fills with mastery. Scenes in `art/tournee/`, not in the game yet |
+| 2026-12-24 | Visual direction | A sober bar at night, replaces the first bistro. Each player is a lamp and a glass, each theme a bottle that fills with mastery. Scenes in `art/tournee/`, not in the game yet |
+| 2026-12-24 | Name | **Lampo**, a flash in Italian, with a lamp in it: a player's lamp stays lit when they are right. "Kwiz" was a draft name; it only remains in Azure resources, browser storage keys and the repository, which players never see |
 
 Chosen by Claude to get the first version online, easy to change:
 

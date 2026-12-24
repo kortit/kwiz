@@ -1,4 +1,4 @@
-"""Tournée générale: the night bar, one script for every room of the game.
+"""Lampo: the night bar, one script for every room of the game.
 
     pip install bpy==5.3.1
     python art/tournee/scene.py MODE OUT.png WIDTH SAMPLES
