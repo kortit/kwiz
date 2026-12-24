@@ -6,7 +6,7 @@ import './game.css';
 import { render, type ComponentChildren } from 'preact';
 import { createPortal } from 'preact/compat';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { JOKER_EACH, MAX_PLAYERS, MAX_TEXT, MIN_PUBLIC, type Mode, type View } from '../../../packages/rules/game.ts';
+import { BANDS, JOKER_EACH, MAX_PLAYERS, MAX_TEXT, MIN_PUBLIC, type Mode, type View } from '../../../packages/rules/game.ts';
 import { THEMES } from '../../../packages/rules/themes.ts';
 import * as account from './account.ts';
 import { act, clearError, comeBack, enter, leave, returning as isReturning, serverNow, subscribe, wake, type State } from './net.ts';
@@ -16,6 +16,7 @@ import * as scene from './scene.js';
 
 const $ = (id: string) => document.getElementById(id)!;
 const BAND = { facile: 'Facile', moyen: 'Moyen', difficile: 'Difficile' } as const;
+const WORTH = { facile: '1 à 3 points', moyen: '3 ou 4 points', difficile: '4 ou 5 points' } as const;
 const pts = (n: number) => `${n} point${Math.abs(n) > 1 ? 's' : ''}`;
 const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0');
 const plain = (n: number) => String(n).replace('-', '−');
@@ -45,7 +46,7 @@ function paint(v: View | null) {
     const a = p.answer, joker = p.joker ? ' joked' : '';
     if (!p.connected) scene.write(seat, p.name, 'absent', 'wait');
     else if (p.watching) scene.write(seat, p.name, 'regarde', 'wait');
-    else if (v.phase === 'theme' || v.phase === 'band') scene.write(seat, p.name, p.id === v.masterId ? 'choisit…' : '', 'wait');
+    else if (v.phase === 'choice') scene.write(seat, p.name, p.id === v.masterId ? 'choisit…' : '', 'wait');
     else if (v.phase === 'question') scene.write(seat, p.name, p.locked ? 'prêt !' : '…', 'wait' + joker);
     else if (v.phase === 'vote') scene.write(seat, p.name, '?', 'wait' + joker);
     else if (v.phase === 'reveal') scene.write(seat, p.name, a?.text || 'rien', (a?.verdict === 'ok' ? 'yes' : a?.verdict === 'none' ? 'wait' : 'no') + joker);
@@ -174,18 +175,14 @@ function Lobby({ v }: { v: View }) {
   </>;
 }
 
+/** Theme and difficulty in one go: three themes, three difficulties each. */
 function Choice({ v }: { v: View }) {
   const mine = v.masterId === v.you?.id, who = v.players.find(p => p.id === v.masterId)?.name ?? '';
-  const theme = THEMES[v.theme]?.name;
-  if (!mine) return <><Head v={v}>Manche {v.round} sur {v.options.rounds}</Head>
-    {v.phase === 'theme' ? <><Waiting>{who} choisit le thème.</Waiting><p class="offers">{v.offered.map(t => <span>{THEMES[t].name}</span>)}</p></>
-      : <Waiting>{who} a choisi <b>{theme}</b>, et décide de la difficulté.</Waiting>}</>;
   return <><Head v={v}>Manche {v.round} sur {v.options.rounds}</Head>
-    {v.phase === 'theme' ? <><h2>Choisis le thème</h2><div class="picks">{v.offered.map(t => <button onClick={() => act({ t: 'theme', theme: t })}>{THEMES[t].name}</button>)}</div></>
-      : <><h2>{theme}, quelle difficulté ?</h2><div class="picks">
-        <button onClick={() => act({ t: 'band', band: 'facile' })}>Facile<small>1 à 3 points</small></button>
-        <button onClick={() => act({ t: 'band', band: 'moyen' })}>Moyen<small>3 ou 4 points</small></button>
-        <button onClick={() => act({ t: 'band', band: 'difficile' })}>Difficile<small>4 ou 5 points</small></button></div></>}</>;
+    {mine ? <><h2>Choisis le thème et la difficulté</h2>
+      <div class="picks">{v.offered.map(t => <div role="group" aria-labelledby={`pick-${t}`}><h3 id={`pick-${t}`}>{THEMES[t].name}</h3>
+        {BANDS.map(b => <button onClick={() => act({ t: 'choose', theme: t, band: b })}>{BAND[b]}<small>{WORTH[b]}</small></button>)}</div>)}</div></>
+      : <><Waiting>{who} choisit le thème et la difficulté.</Waiting><p class="offers">{v.offered.map(t => <span>{THEMES[t].name}</span>)}</p></>}</>;
 }
 
 const About = ({ v }: { v: View }) => <>{THEMES[v.theme]?.name}, {BAND[v.band].toLowerCase()}, {pts(v.question!.points)}</>;
@@ -276,7 +273,7 @@ function Card({ v }: { v: View }) {
   if (v.you?.idle && v.phase !== 'final') return <Away />;
   switch (v.phase) {
     case 'lobby': return v.public ? <Hall v={v} /> : <Lobby v={v} />;
-    case 'theme': case 'band': return <Choice v={v} />;
+    case 'choice': return <Choice v={v} />;
     case 'loading': return <Waiting>La question arrive.</Waiting>;
     case 'question': return <Ask key={v.question!.id} v={v} />;
     case 'vote': return <Vote v={v} />;
