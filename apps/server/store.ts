@@ -33,13 +33,14 @@ export class CosmosStore implements Store {
   private accounts: Container;
   private sessions: Container;
 
-  constructor(client: CosmosClient) {
+  /** `prefix` gives staging its own containers. The questions are the same for everyone. */
+  constructor(client: CosmosClient, prefix = '') {
     const db = client.database('kwiz');
     this.questions = db.container('questions');
-    this.rooms = db.container('rooms');
-    this.notes = db.container('feedback');
-    this.accounts = db.container('players');
-    this.sessions = db.container('sessions');
+    this.rooms = db.container(`${prefix}rooms`);
+    this.notes = db.container(`${prefix}feedback`);
+    this.accounts = db.container(`${prefix}players`);
+    this.sessions = db.container(`${prefix}sessions`);
   }
 
   async pick(theme: string, band: Band, exclude: string[]) {

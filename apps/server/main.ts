@@ -9,7 +9,7 @@ import { CosmosStore, LocalStore, managedIdentity } from './store.ts';
 const env = process.env, port = Number(env.PORT ?? 8080);
 const origins = (env.ALLOWED_ORIGINS ?? 'http://localhost:5173,http://localhost:4173').split(',');
 const store = env.COSMOS_ENDPOINT
-  ? new CosmosStore(new CosmosClient({ endpoint: env.COSMOS_ENDPOINT, aadCredentials: managedIdentity() }))
+  ? new CosmosStore(new CosmosClient({ endpoint: env.COSMOS_ENDPOINT, aadCredentials: managedIdentity() }), env.COSMOS_PREFIX)
   : await LocalStore.open(env.QUESTIONS ?? 'questions.json');
 const hub = new Hub(store);
 // The stand-in for Google is refused as soon as the real database is in use.

@@ -172,6 +172,23 @@ flowchart LR
 - The released code runs as the game server, with its access to the game data (accounts, sessions, rooms). Releasing
   is trusted work: give write access accordingly.
 
+## 9c. Staging, to try ideas
+
+A second Kwiz (`infra/staging.bicep`), released by every push to the `staging` branch in the same way as `main`.
+
+| Its own | Shared with the real Kwiz |
+|---|---|
+| Page and address (`kwiz-staging`), game server (`kwiz-server-staging`) | Resource group, Container Apps environment, logs |
+| Identities: `kwiz-server-staging`, `kwiz-deploy-staging`, GitHub's `staging` environment | Google client id, which must list the staging address too |
+| Containers `staging-rooms`, `staging-players`, `staging-sessions`, `staging-feedback` | Cosmos account and database, with its 1,000 RU/s, and the `questions` container |
+
+- **The staging server can't touch real data.** Its identity can write to the `staging-*` containers and read `questions`,
+  nothing else. `COSMOS_PREFIX` tells the server which containers to use.
+- **What it can disturb:** both share 1,000 RU/s and the free grants, so don't load test staging while people play.
+- **Trying another question base** needs a container of its own: staging can't write to `questions`.
+- **Changing its Azure resources:** on the `staging` branch, `bash tools/deploy.sh staging`.
+- The page and server are public, like the real ones.
+
 ## 10. What exists, and what comes next
 
 | Done | Next |
