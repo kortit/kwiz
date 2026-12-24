@@ -6,11 +6,11 @@ import './game.css';
 import { render, type ComponentChildren } from 'preact';
 import { createPortal } from 'preact/compat';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { BANDS, JOKER_EACH, MAX_PLAYERS, MAX_TEXT, MIN_PUBLIC, type Mode, type View } from '../../../packages/rules/game.ts';
+import { BANDS, JOKER_EACH, MAX_PLAYERS, MAX_TEXT, MIN_PUBLIC, REACT_EVERY, REACTIONS, type Mode, type Reaction, type View } from '../../../packages/rules/game.ts';
 import { THEMES } from '../../../packages/rules/themes.ts';
 import * as account from './account.ts';
-import { act, clearError, comeBack, enter, leave, returning as isReturning, serverNow, subscribe, wake, type State } from './net.ts';
-import { Cross, Google, Joker as JokerIcon, Moon, Nothing, Pen, Sun, Tick } from './icons.tsx';
+import { act, clearError, comeBack, enter, leave, onReaction, returning as isReturning, serverNow, subscribe, wake, type State } from './net.ts';
+import { Cross, Google, Joker as JokerIcon, Moon, Nothing, Pen, REACTION_ICONS, Sun, Tick } from './icons.tsx';
 import * as fx from './fx.ts';
 import * as scene from './scene.js';
 
@@ -30,7 +30,10 @@ type Dialog = { kind: 'create' } | { kind: 'solo' } | { kind: 'public' } | { kin
 
 /* ------------------------------------------------ the customers at the bar */
 const SEATS = [1, 0, 2];  // Tom first, then Léa, then Inès
+/** Who sits where, by player, to know whose head a reaction comes from. */
+const seated = new Map<string, number>();
 function paint(v: View | null) {
+  seated.clear();
   if (!v) { for (const i of SEATS) { scene.write(i, '', ''); scene.feel(i, ''); } return; }
   const others = v.players.filter(p => p.id !== v.you?.id && !p.left), me = v.players.find(p => p.id === v.you?.id);
   // With more than three opponents, each round puts the next three in front.
@@ -43,6 +46,7 @@ function paint(v: View | null) {
       scene.feel(seat, v.solo && v.phase === 'reveal' && me?.answer ? (me.answer.verdict === 'ok' ? 'happy' : 'sad') : '');
       return;
     }
+    seated.set(p.id, seat);
     const a = p.answer, joker = p.joker ? ' joked' : '';
     if (!p.connected) scene.write(seat, p.name, 'absent', 'wait');
     else if (p.watching) scene.write(seat, p.name, 'regarde', 'wait');
@@ -55,6 +59,41 @@ function paint(v: View | null) {
     scene.feel(seat, v.phase === 'question' && !p.locked && p.connected && !p.watching ? 'write'
       : v.phase === 'reveal' && a ? (a.verdict === 'ok' ? 'happy' : 'sad') : v.phase === 'final' && v.players.indexOf(p) === 0 ? 'happy' : '');
   });
+}
+
+/* ------------------------------------------------ reactions */
+const REACTION_NAMES: Record<Reaction, string> = { sante: 'Santé !', rire: 'Ha ha !', hmm: 'Hmm…', vite: 'Alors ?' };
+/** A reaction flies up from a point of the screen, with the sender's name unless it's yours. */
+function float(kind: Reaction, x: number, y: number, who = '') {
+  const all = $('floats'), el = document.createElement('div'), Icon = REACTION_ICONS[kind];
+  if (!Icon || all.childElementCount >= 30) return;
+  el.style.cssText = `left:${x}px;top:${y}px;--lean:${Math.round(Math.random() * 60 - 30)}px`;
+  render(<><Icon />{who && <b>{who}</b>}</>, el);
+  all.append(el);
+  setTimeout(() => { render(null, el); el.remove(); }, 2200);
+}
+function received(v: View | null, id: string, kind: Reaction) {
+  const p = v?.players.find(x => x.id === id);
+  if (!p) return;
+  const card = $('card').getBoundingClientRect(), left = scene.wide.matches ? card.right : 0, seat = seated.get(id);
+  const b = seat === undefined ? null : scene.spot(seat);
+  // More than three opponents don't all have a seat: the others react from the middle of the room.
+  const x = b ? b.left + b.width / 2 : left + (innerWidth - left) * (.3 + .4 * Math.random()), y = b ? b.top : (scene.wide.matches ? innerHeight : card.top) * .55;
+  float(kind, Math.min(innerWidth - 50, Math.max(left + 50, x)), Math.max(innerWidth > 600 ? 130 : 190, y), p.name);
+}
+let sent = 0;
+/** Something to do while the others finish. */
+function React({ v }: { v: View }) {
+  if (v.solo || !v.you) return null;
+  const send = (kind: Reaction, from: Element) => {
+    if (Date.now() - sent < REACT_EVERY) return;
+    sent = Date.now();
+    const b = from.getBoundingClientRect();
+    float(kind, b.left + b.width / 2, b.top);
+    act({ t: 'react', kind });
+  };
+  return <div class="reacts" role="group" aria-label="Réagir en attendant">{REACTIONS.map(k => { const Icon = REACTION_ICONS[k];
+    return <button type="button" onClick={e => send(k, e.currentTarget)}><Icon />{REACTION_NAMES[k]}</button>; })}</div>;
 }
 
 /* ------------------------------------------------ small parts */
@@ -182,7 +221,7 @@ function Choice({ v }: { v: View }) {
     {mine ? <><h2>Choisis le thème et la difficulté</h2>
       <div class="picks">{v.offered.map(t => <div role="group" aria-labelledby={`pick-${t}`}><h3 id={`pick-${t}`}>{THEMES[t].name}</h3>
         {BANDS.map(b => <button onClick={() => act({ t: 'choose', theme: t, band: b })}>{BAND[b]}<small>{WORTH[b]}</small></button>)}</div>)}</div></>
-      : <><Waiting>{who} choisit le thème et la difficulté.</Waiting><p class="offers">{v.offered.map(t => <span>{THEMES[t].name}</span>)}</p></>}</>;
+      : <><Waiting>{who} choisit le thème et la difficulté.</Waiting><p class="offers">{v.offered.map(t => <span>{THEMES[t].name}</span>)}</p><React v={v} /></>}</>;
 }
 
 const About = ({ v }: { v: View }) => <>{THEMES[v.theme]?.name}, {BAND[v.band].toLowerCase()}, {pts(v.question!.points)}</>;
@@ -217,7 +256,7 @@ function Ask({ v }: { v: View }) {
   return <><Head v={v} bar={v.options.seconds}><About v={v} /></Head>
     <h2>{tidy(v.question!.text)}</h2>
     {you.watching ? <Waiting>Tu joues à partir de la prochaine manche.</Waiting> : you.locked
-      ? <><p class="mine">{you.text || 'Pas de réponse'}</p>{wait.length > 0 && <Waiting>On attend {wait.length > 3 ? `${wait.length} joueurs` : wait.join(', ')}.</Waiting>}</>
+      ? <><p class="mine">{you.text || 'Pas de réponse'}</p>{wait.length > 0 && <Waiting>On attend {wait.length > 3 ? `${wait.length} joueurs` : wait.join(', ')}.</Waiting>}{wait.length > 0 && <React v={v} />}</>
       : <form onSubmit={lock}>
         <div class="reply"><label class="sr" for="rep">Ta réponse</label>
           <input id="rep" ref={box} value={text} onInput={e => type(e.currentTarget.value)} placeholder="Écris ta réponse" maxLength={MAX_TEXT} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellcheck={false} enterkeyhint="send" />
@@ -232,7 +271,8 @@ function Vote({ v }: { v: View }) {
     {v.ballots.map(b => <div class="ballot"><q>{b.text}</q>
       {b.canVote ? <div class="row"><button class={b.vote === true ? 'go' : 'quiet'} aria-pressed={b.vote === true} onClick={() => act({ t: 'vote', ballot: b.i, yes: true })}>On accepte</button>
         <button class={b.vote === false ? 'go' : 'quiet'} aria-pressed={b.vote === false} onClick={() => act({ t: 'vote', ballot: b.i, yes: false })}>On refuse</button></div>
-        : <span class="hint">{b.mine ? 'Ta réponse : les autres décident.' : "L'hôte décide."}</span>}</div>)}</>;
+        : <span class="hint">{b.mine ? 'Ta réponse : les autres décident.' : "L'hôte décide."}</span>}</div>)}
+    {!v.ballots.some(b => b.canVote && b.vote === null) && <React v={v} />}</>;
 }
 
 function Reveal({ v }: { v: View }) {
@@ -264,6 +304,7 @@ function Reveal({ v }: { v: View }) {
     {a?.verdict === 'wrong' && <p class="yours">Tu avais écrit « <s>{a.text}</s> ».</p>}
     {others.length > 0 && <ul class="answers">{others.map(p => { const o = p.answer!, right = o.verdict === 'ok'; return <li class={right ? 'right' : ''}>{right ? <Tick /> : o.verdict === 'none' ? <Nothing /> : <Cross />}<b>{p.name}</b>
       <span class={right ? '' : o.text ? 'miss' : 'hint'}>{o.text || 'rien'}</span><em class={o.gain > 0 ? 'up' : o.gain < 0 ? 'down' : ''}>{o.joker && <JokerIcon />}{signed(o.gain)}</em></li>; })}</ul>}
+    {ready && <React v={v} />}
     <div class="row">
       {!v.you?.watching && <button class="go" disabled={ready} aria-keyshortcuts="Space" onClick={() => act({ t: 'ready' })}>{ready ? 'On attend les autres' : v.round === v.options.rounds ? 'Voir le classement' : 'Manche suivante'}</button>}
       {v.you?.canContest && <button class="quiet" onClick={() => act({ t: 'contest' })}>Contester</button>}
@@ -354,7 +395,7 @@ function App() {
   useEffect(() => { if (s.signin) { setNote('Ta connexion a expiré. Reconnecte-toi.'); setDialog({ kind: 'public' }); } }, [s.signin]);
   useEffect(() => { if (v) setDialog(null); }, [!!v]);
   useEffect(() => { scene.play(show); }, [show]);
-  useEffect(() => { paint(v); }, [v]);
+  useEffect(() => { paint(v); onReaction((id, kind) => received(v, id, kind)); }, [v]);
   useEffect(() => { $('card').scrollTop = 0; }, [v?.phase, v?.round]);
   const close = () => { setDialog(null); setNote(''); if (s.link !== 'idle') leave(); clearError(); };
   const open = (d: Dialog) => {

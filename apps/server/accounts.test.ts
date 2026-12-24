@@ -39,7 +39,7 @@ describe('sign-in', () => {
 });
 
 describe('public queue', () => {
-  const socket = () => { const s = { OPEN: 1, readyState: 1, closed: 0, send() {}, close(c: number) { s.closed = c; } }; return s; };
+  const socket = () => { const s = { OPEN: 1, readyState: 1, closed: 0, send(_: string) {}, close(c: number) { s.closed = c; } }; return s; };
   const sit = (h: Hub, who: string, s = socket()) => h.queue(s as never, who, who) as Seat;
   test('gathers players at one table, closed to private codes', async () => {
     const h = new Hub(new LocalStore([])), a = sit(h, 'a'), b = sit(h, 'b');
@@ -68,6 +68,17 @@ describe('public queue', () => {
     expect(new Set(next.map(x => x.live)).size).toBe(1);
     expect(next[0].live).not.toBe(seats[0].seat.live);
     expect(next[0].live.room.players.map(p => p.name)).toEqual(['a', 'b', 'c']);
+    await h.close();
+  });
+  test('a reaction reaches the others only, not too often, and only known ones', async () => {
+    const h = new Hub(new LocalStore([])), log: string[] = [];
+    const ws = (n: string) => ({ ...socket(), send: (m: string) => { if (JSON.parse(m).t === 'react') log.push(`${n} ${JSON.parse(m).kind}`); } });
+    const [a] = ['a', 'b', 'c'].map(n => sit(h, n, ws(n)));
+    h.react(a, 'rire');
+    expect(log).toEqual([]);  // the game has not started
+    a.live.room.phase = 'choice';
+    for (const k of ['<b>', 'rire', 'rire']) h.react(a, k);
+    expect(log).toEqual(['b rire', 'c rire']);
     await h.close();
   });
 });

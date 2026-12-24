@@ -141,6 +141,7 @@ function serve(ws: WebSocket, ip: string) {
       case 'draft': e = { t: 'draft', id, text: str(m.text, MAX_TEXT) }; break;
       case 'lock': e = { t: 'lock', id, text: str(m.text, MAX_TEXT) }; break;
       case 'vote': e = { t: 'vote', id, ballot: Number(m.ballot), yes: m.yes === true }; break;
+      case 'react': hub.react(seat, str(m.kind, 10)); return;
       case 'report': hub.report(seat); return;
       case 'leave': hub.leave(seat); seat = null; return;
     }

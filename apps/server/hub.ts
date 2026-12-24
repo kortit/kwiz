@@ -1,7 +1,7 @@
 /** Live rooms: who is connected, when the next timer fires, and what gets saved. */
 import { createHash, randomBytes, randomInt } from 'node:crypto';
 import type { WebSocket } from 'ws';
-import { apply, BLIP, GRACE, HOST_AWAY, MAX_PLAYERS, newRoom, SEAT_HELD, view, type Event, type Room } from '../../packages/rules/game.ts';
+import { apply, BLIP, canReact, GRACE, HOST_AWAY, MAX_PLAYERS, newRoom, REACT_EVERY, REACTIONS, SEAT_HELD, view, type Event, type Reaction, type Room } from '../../packages/rules/game.ts';
 import type { Store } from './store.ts';
 
 const LETTERS = 'BCDFGHJKLMNPQRSTVWXZ23456789';  // no vowels, so codes never spell words
@@ -9,7 +9,7 @@ const MAX_ROOMS = 400, FORGET = 10 * 60_000;
 export const hash = (s: string) => createHash('sha256').update(s).digest('hex');
 const send = (ws: WebSocket, m: object) => { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(m)); };
 
-interface Live { room: Room; sockets: Map<string, WebSocket>; timer?: NodeJS.Timeout; saved: string; saving: Promise<void>; reported: Set<string>; next?: Live }
+interface Live { room: Room; sockets: Map<string, WebSocket>; timer?: NodeJS.Timeout; saved: string; saving: Promise<void>; reported: Set<string>; reacted: Map<string, number>; next?: Live }
 export interface Seat { live: Live; id: string }
 
 export class Hub {
@@ -20,7 +20,7 @@ export class Hub {
   get players() { let n = 0; for (const l of this.rooms.values()) n += l.sockets.size; return n; }
 
   private open(room: Room): Live {
-    const live: Live = { room, sockets: new Map(), saved: '', saving: Promise.resolve(), reported: new Set() };
+    const live: Live = { room, sockets: new Map(), saved: '', saving: Promise.resolve(), reported: new Set(), reacted: new Map() };
     this.rooms.set(room.code, live);
     return live;
   }
@@ -132,6 +132,15 @@ export class Hub {
     if (!q || seat.live.reported.has(k)) return;
     seat.live.reported.add(k);
     this.store.feedback({ questionId: q.id, kind: 'report', text: q.text }).catch(e => console.error('report', e.message));
+  }
+
+  /** Passed on to the others and forgotten: a reaction is not part of the game. */
+  react({ live, id }: Seat, kind: string) {
+    const now = Date.now();
+    // A little slack, as messages sent evenly don't arrive evenly.
+    if (!REACTIONS.includes(kind as Reaction) || !canReact(live.room, id) || now - (live.reacted.get(id) ?? 0) < REACT_EVERY / 2) return;
+    live.reacted.set(id, now);
+    for (const [to, ws] of live.sockets) if (to !== id) send(ws, { t: 'react', id, kind });
   }
 
   do(live: Live, e: Event) {

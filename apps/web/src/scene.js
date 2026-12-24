@@ -52,6 +52,8 @@ function show(i, e) {
   faces[i].classList.toggle('on', r >= 0 && !!sheets.soir);
   if (r >= 0) for (const c of faces[i].children) c.style.backgroundPosition = `${i * 50}% ${r * 100 / 3}%`;
 }
+/** Where a customer's face is on the screen right now. */
+export const spot = i => faces[i].getBoundingClientRect();
 export function feel(i, e) { if (mood[i] !== e) { mood[i] = e; show(i, e); } }
 function blink(i) {
   setTimeout(() => {

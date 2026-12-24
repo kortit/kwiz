@@ -42,6 +42,11 @@ export interface Ctx { now: number; random: () => number }
 export const MAX_PLAYERS = 12, MIN_PUBLIC = 3, MAX_JOKERS = 3, MAX_CONTESTS = 2, MAX_TEXT = 80;
 /** A joker pays this for each opponent who fails, up to a limit, if you are right yourself. */
 export const JOKER_EACH = 2, JOKER_MAX = 6;
+/** Small reactions to send while waiting for the others. */
+export const REACTIONS = ['sante', 'rire', 'hmm', 'vite'] as const;
+export type Reaction = (typeof REACTIONS)[number];
+/** One reaction at most in this many ms, per player. */
+export const REACT_EVERY = 700;
 export const BANDS: Band[] = ['facile', 'moyen', 'difficile'];
 export const bandOf = (d: number): Band => (d < 55 ? 'facile' : d < 85 ? 'moyen' : 'difficile');
 export const pointsFor = (d: number) => 1 + Math.floor(d / 25);
@@ -344,6 +349,13 @@ const canContest = (r: Room, p: Player) => {
   const e = r.entries[p.id];
   return r.phase === 'reveal' && !r.solo && r.options.mode !== 'auto' && e?.verdict === 'wrong' && !e.voted && p.contests < MAX_CONTESTS;
 };
+
+/** Reactions are for people who wait: someone still answering has better things to do. They change nothing in the game. */
+export function canReact(r: Room, id: string): boolean {
+  if (r.solo || !find(r, id)) return false;
+  if (r.phase === 'question') return r.entries[id]?.locked ?? true;
+  return r.phase === 'choice' || r.phase === 'vote' || r.phase === 'reveal';
+}
 
 /** Best first. Players who joined late come after, unranked. */
 export const ranking = (r: Room) => r.players.filter(p => !p.left || p.score !== 0)
