@@ -5,29 +5,36 @@ import { Joker } from './icons.tsx';
 
 type Player = View['players'][number];
 const points = (n: number) => `${String(n).replace('-', '−')} point${Math.abs(n) > 1 ? 's' : ''}`;
-const rank = (i: number) => (i ? `${i + 1}e` : '1er');
+/** 1 234,5 with spaces that never break. */
+export const num = (n: number) => n.toLocaleString('fr-FR', { maximumFractionDigits: 3 });
+/** Players who share the win are all first. */
+export const place = (v: View, p: Player, i: number) => (i && !v.winners.includes(p.id) ? `${i + 1}e` : '1er');
 
 /** Each player keeps the glass they were given when they sat down. */
 const glasses = new Map<string, number>();
 const glass = (id: string) => { if (!glasses.has(id)) glasses.set(id, glasses.size); return glasses.get(id)! % 4; };
 
-/** A lamp stays on, unless its player is wrong, away, or beaten at the end. */
+/** A lamp stays on, unless its player is wrong, away, or beaten at the end. In a tie-break, only those who can still win keep theirs. */
 export function lit(v: View, p: Player, i: number) {
   if (!p.connected) return false;
   if (v.phase === 'reveal') return p.answer?.verdict === 'ok';
-  if (v.phase === 'final') return i === 0 || v.solo;
+  if (v.tie) return (v.phase === 'closest' ? v.tie.closest : v.tie.pids).includes(p.id);
+  if (v.phase === 'final') return i === 0 || v.solo || v.winners.includes(p.id);
   return !p.watching;
 }
 
 function says(v: View, p: Player, i: number): { line: ComponentChildren; cls?: string; note?: ComponentChildren } {
   const a = p.answer, total = v.phase === 'lobby' ? null : points(p.score);
-  if (v.phase === 'final') return { line: p.late ? '–' : rank(i), cls: 'big', note: total };
+  if (v.phase === 'final') return { line: p.late ? '–' : place(v, p, i), cls: 'big', note: total };
   if (!p.connected) return { line: 'absent', cls: 'soft', note: total };
   if (p.watching) return { line: 'regarde', cls: 'soft' };
   switch (v.phase) {
     case 'lobby': return { line: !v.public && p.id === v.hostId ? 'hôte' : '', cls: 'soft' };
     case 'choice': return { line: v.finale ? (p.locked ? 'a voté' : 'vote…') : p.id === v.masterId ? 'choisit…' : '', cls: 'soft', note: total };
     case 'question': return { line: p.locked ? 'prêt' : 'écrit…', cls: p.locked ? '' : 'soft', note: total };
+    case 'guess': return { line: p.locked ? 'prêt' : 'réfléchit…', cls: p.locked ? '' : 'soft', note: total };
+    case 'closest': return p.guess === null ? { line: 'rien', cls: 'soft' }
+      : { line: num(p.guess), cls: v.tie!.closest.includes(p.id) ? 'right' : '', note: p.guess === v.estimate!.answer ? 'pile !' : `à ${num(Math.abs(p.guess - v.estimate!.answer!))}` };
     case 'reveal': return a ? { line: a.text || 'rien', cls: a.verdict === 'ok' ? 'right' : a.text ? 'miss' : 'soft', note: <>{a.gain !== 0 && <b>{a.gain > 0 ? `+${a.gain}, ` : `−${-a.gain}, `}</b>}{total}</> } : { line: '', note: total };
     default: return { line: '', note: total };
   }

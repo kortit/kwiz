@@ -41,7 +41,7 @@ flowchart LR
 | Language | **TypeScript everywhere**, Node 24 | Message types and rules are shared by browser and server. |
 | Frontend | **Vite + Preact**, plain CSS | The bistro page is already plain HTML/CSS/JS. Preact handles the changing parts (card, scores, lobby) and weighs very little. |
 | Server | **Node's own HTTP server + `ws`** | One health page and one WebSocket need no framework. A game framework such as Colyseus adds state syncing we don't need. |
-| Container image | **GitHub Container Registry, public** | Free. Tagged with the commit, but Azure runs it **by digest**, so rewriting a tag changes nothing online. It holds no questions and no secrets. |
+| Container image | **GitHub Container Registry, public** | Free. Tagged with the commit, but Azure runs it **by digest**, so rewriting a tag changes nothing online. It holds no secrets, and none of the question base. Our own tie-break questions (`apps/server/estimates.json`) are in it, and in the public repository, answers included. |
 | Releases | **GitHub Actions, on every push to `main`** | Tests, builds the image, then puts the server and the page online. See §9b. |
 | Infrastructure | **Bicep + `tools/deploy.sh`** | Changes to the Azure resources themselves, from the owner's PC: they hand out rights, so GitHub can't make them. |
 | Region | **France Central**; East US 2 for Static Web Apps | Close to French players. Static Web Apps isn't offered in France Central and West Europe refuses new customers. Its files are served worldwide and hold no player data. |

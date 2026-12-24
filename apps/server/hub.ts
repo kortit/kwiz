@@ -2,6 +2,7 @@
 import { createHash, randomBytes, randomInt } from 'node:crypto';
 import type { WebSocket } from 'ws';
 import { apply, BLIP, GRACE, HOST_AWAY, MAX_PLAYERS, newRoom, SEAT_HELD, view, type Event, type Room } from '../../packages/rules/game.ts';
+import { pickEstimate } from './estimates.ts';
 import type { Store } from './store.ts';
 
 const LETTERS = 'BCDFGHJKLMNPQRSTVWXZ23456789';  // no vowels, so codes never spell words
@@ -34,10 +35,13 @@ export class Hub {
         if (!room) return null;
         // Saved before games were counted in laps: finish with the last round.
         if (!room.due) Object.assign(room, { laps: 1, lap: 1, due: [], finale: false, picks: {}, options: { ...room.options, laps: 0 } });
+        // Saved before ties were broken by a question.
+        if (!room.winners) Object.assign(room, { tie: null, estimate: null, winners: [] });
         // The server restarted or the room was forgotten: nobody is connected yet.
         for (const x of room.players) { x.connected = false; x.offAt = Date.now(); }
         // Rooms saved by an earlier version may be in a phase that no longer exists.
-        if (['loading', 'joker', 'theme', 'band'].includes(room.phase)) { room.phase = 'choice'; room.deadline = Date.now(); }
+        if (room.tie && room.phase === 'loading') room.deadline = Date.now();
+        else if (['loading', 'joker', 'theme', 'band'].includes(room.phase)) { room.phase = 'choice'; room.deadline = Date.now(); }
         return this.rooms.get(code) ?? this.open(room);
       }).finally(() => this.loading.delete(code));
       this.loading.set(code, p);
@@ -130,7 +134,7 @@ export class Hub {
   }
 
   report(seat: Seat) {
-    const q = seat.live.room.question, k = `${seat.id}/${q?.id}`;
+    const q = seat.live.room.estimate ?? seat.live.room.question, k = `${seat.id}/${q?.id}`;
     if (!q || seat.live.reported.has(k)) return;
     seat.live.reported.add(k);
     this.store.feedback({ questionId: q.id, kind: 'report', text: q.text }).catch(e => console.error('report', e.message));
@@ -143,7 +147,8 @@ export class Hub {
         const pick = () => this.store.pick(f.theme, f.band, f.exclude);
         pick().catch(() => pick()).catch(err => { console.error('pick', err.message); return null; })
           .then(question => this.do(live, { t: 'question', question }));
-      } else this.store.feedback({ questionId: f.questionId, kind: 'alias', text: f.text }).catch(err => console.error('alias', err.message));
+      } else if (f.t === 'estimate') void Promise.resolve().then(() => this.do(live, { t: 'estimate', estimate: pickEstimate(f.exclude) }));
+      else this.store.feedback({ questionId: f.questionId, kind: 'alias', text: f.text }).catch(err => console.error('alias', err.message));
     }
     if (e.t !== 'draft') this.show(live);
     this.save(live);
@@ -163,7 +168,7 @@ export class Hub {
       return;
     }
     const host = r.players.find(p => p.id === r.hostId), at: number[] = [];
-    if (r.deadline) at.push(r.deadline + (r.phase === 'question' ? GRACE : 0));
+    if (r.deadline) at.push(r.deadline + (r.phase === 'question' || r.phase === 'guess' ? GRACE : 0));
     if (host && !host.connected && host.offAt + HOST_AWAY + 50 > now) at.push(host.offAt + HOST_AWAY + 50);
     for (const p of r.players) if (!p.connected && !p.left && p.offAt + BLIP + 50 > now) at.push(p.offAt + BLIP + 50);
     if (r.public && r.phase === 'lobby') for (const p of r.players) if (!p.connected) at.push(p.offAt + SEAT_HELD + 50);

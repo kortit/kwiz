@@ -13,7 +13,7 @@ input,select{accent-color:var(--brass)}
 .icon{flex:none;width:1.3em;height:1.3em;vertical-align:-.28em}
 
 /* the room */
-#room{position:fixed;inset:0;overflow:hidden;background:#071110}
+#room{position:fixed;inset:0;overflow:hidden;overflow:clip;background:#071110}
 /* Far to near: wall, shelves, lamps, counter, candle. depth.ts slides them; walking up to the table brings the shelves closer. */
 .far,.wall,.shelves,#air{position:absolute;inset:0;pointer-events:none}
 .far{transition:scale 1.4s cubic-bezier(.3,0,.2,1),opacity 1.4s}
@@ -204,7 +204,21 @@ fieldset:disabled .chip input{cursor:default}
 @keyframes ring{25%{rotate:22deg}75%{rotate:-22deg}}
 #room::before{content:'';position:absolute;inset:0;background:rgba(0,0,0,.55);opacity:0;transition:opacity 1.8s;pointer-events:none}
 #room.last::before{opacity:1}
-.last .beam{opacity:calc(var(--glow)*.7)}
+.last .on .beam{opacity:calc(var(--glow)*.7)}
+
+/* The tie-break: a line with everyone's number, the real one in the middle. */
+/* The lamps wait for the number to land. */
+.at-closest .lamp .lit,.at-closest .beam,.at-closest .full{transition-delay:1.2s}
+#card .read{margin:8px 0 0}
+.ruler{position:relative;height:calc(36px * var(--lanes) + 20px);margin-bottom:12px;border-bottom:2px solid var(--line)}
+.ruler i{position:absolute;left:50%;top:0;bottom:-9px;width:3px;margin-left:-1.5px;background:var(--ivory);transform-origin:top;animation:drop .4s .9s cubic-bezier(.3,0,.6,1) both}
+.dot{position:absolute;bottom:calc(9px + 36px * var(--lane));z-index:1;display:grid;place-items:center;width:32px;height:32px;margin-left:-16px;border:1px solid rgba(183,174,155,.4);border-radius:50%;background:#0a1f1b;color:var(--soft);font-size:13px;font-weight:600;animation:sit .35s both}
+.dot.in{border-color:var(--brass);color:var(--ivory)}
+.dot.best{animation:sit .35s both,lit .5s 1.3s ease-out forwards}
+#card .landed{margin:0 0 4px;text-align:center;color:var(--ivory);font:400 clamp(32px,6vh,54px)/1.05 Federo,serif;animation:sit .5s .9s both}
+#card .outcome{margin-bottom:.4em;color:var(--brass);font-size:clamp(22px,3.6vh,32px);text-align:center;animation:sit .4s 1.3s both}
+@keyframes drop{from{scale:1 0}}
+@keyframes lit{to{background:var(--brass);color:var(--ink);scale:1.2;box-shadow:0 0 24px rgba(255,206,130,.7)}}
 
 /* answers */
 #card .question{margin-bottom:4px}

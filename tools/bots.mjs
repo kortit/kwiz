@@ -35,7 +35,7 @@ export function bot(code, name, server, origin, { token = '', quick = false, log
     if (m.t === 'error') { log(name, 'refused:', m.code); ws.close(); return; }
     if (m.t !== 'view') return;
     const v = last = m.view, me = v.you.id;
-    const step = `${v.round}/${v.phase}/${v.phase === 'choice' ? v.masterId : v.ballots.length}`;
+    const step = `${v.round}/${v.phase}/${v.tie ? v.tie.n : v.phase === 'choice' ? v.masterId : v.ballots.length}`;
     if (step === done) return;
     done = step;
     const wait = f => setTimeout(f, 200 + Math.random() * (quick ? 60 : v.phase === 'question' ? 6000 : 1500));
@@ -49,7 +49,8 @@ export function bot(code, name, server, origin, { token = '', quick = false, log
       act({ t: 'lock', text });
     });
     if (v.phase === 'vote') wait(() => v.ballots.filter(b => b.canVote).forEach(b => act({ t: 'vote', ballot: b.i, yes: Math.random() < .7 })));
-    if (v.phase === 'reveal') wait(() => act({ t: 'ready' }));
+    if (v.phase === 'guess' && !v.you.watching) wait(() => act({ t: 'lock', text: String(Math.round(10 ** (1 + Math.random() * 4))) }));
+    if (v.phase === 'reveal' || v.phase === 'closest') wait(() => act({ t: 'ready' }));
   });
   ws.on('error', e => log(name, e.message));
   ws.on('close', () => { clearInterval(beat); clearInterval(ping); });

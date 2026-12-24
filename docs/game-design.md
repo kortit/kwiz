@@ -72,6 +72,21 @@ By default the size of the table sets the number of laps. The host can choose 1 
 - **The question's points count double**, *Trouvaille* included. The joker bonus does not double.
 - Solo practice has no finale: it stays at ten questions.
 
+### 3c. A tie for first place *(decided)*
+
+If the best score is shared after the finale, one **number question** settles it: hard to know exactly, easy to guess at.
+- Everyone types a number within 30 s, hidden until the reveal. **The closest wins**, above or below. Speed doesn't count.
+- **Only the tied players can win.** The others may guess for fun.
+- It decides who is first and nothing else: no points, jokers, votes or contesting.
+- Equally close, or no answer from any tied player: **another question, up to three**, for those still tied. After that they share the win.
+- A tied player who doesn't answer loses to one who does. If only one is still at the table, they win.
+- Ties lower down are settled silently (§4). Players who joined late are unranked, so they can't be tied. No tie-break in solo practice.
+
+At the bar, only the lamps of players who can still win stay on, then only the closest one.
+
+The questions are our own, in `apps/server/estimates.json`. Each has one exact answer, a unit, and a source or a calculation.
+They must be stable over time or dated, and are left out when sources disagree.
+
 ## 4. Scoring
 
 - Correct answer: **points scale with difficulty**, so that hard questions matter:
@@ -79,7 +94,7 @@ By default the size of the table sets the number of laps. The host can choose 1 
 - Wrong answer or no answer: 0 points.
 - **Rare-find bonus** (*Trouvaille*): +1 if you are the only player who got it right, with at least 3 players in the room.
   This rewards knowledge, not speed.
-- Ties are broken by the number of correct answers, then the total difficulty of the questions answered correctly.
+- A tie for first place is settled by a number question (§3c). Other ties are broken by the number of correct answers, then the total difficulty of the questions answered correctly.
 
 ## 5. Answer validation
 
@@ -205,6 +220,7 @@ The first look, a daytime bistro with customers, stays in `art/bistrot` and `pro
 | 2026-12-24 | Finale | *La dernière tournée*: the table votes for the theme, points count double |
 | 2026-12-24 | Joker bonus | Paid by the share of opponents who fail, no longer +2 for each |
 | 2026-12-24 | Jokers per game | Two each instead of three |
+| 2026-12-24 | Tie for first place | A number question, closest wins. Three at most, then a shared win |
 | 2026-12-24 | Crowd bet | Dropped: too close to the joker |
 | 2026-12-24 | Round choice | Theme and difficulty merged into one choice among 9, on a single 15 s timer |
 | 2026-12-24 | Jokers | Hidden from the other players until the reveal |
