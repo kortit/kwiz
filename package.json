@@ -13,8 +13,8 @@
   },
   "dependencies": {
     "@azure/cosmos": "^4.10.4",
-    "@fontsource/cabin": "^5.3.1",
-    "@fontsource/caveat-brush": "^5.3.1",
+    "@fontsource/federo": "^5.3.1",
+    "@fontsource/figtree": "^5.3.1",
     "jose": "^6.3.1",
     "preact": "^11.3.0",
     "ws": "^8.23.4"

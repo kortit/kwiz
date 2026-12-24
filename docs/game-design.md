@@ -32,7 +32,7 @@ Consequences:
 
 ## 3. Core loop
 
-A **game** (*partie*) is a sequence of **rounds** (*manches*), typically 10. Each round has these phases:
+A **game** (*partie*) is a sequence of **rounds** (*tournées*), typically 10. Each round has these phases:
 
 ```
  ┌─ 0. SETUP (optional) ── theme and difficulty pick ......... ~10 s
@@ -146,21 +146,24 @@ sees "*Cinéma, difficile, 4 points*" with the question.
 - No action needs precision or a hover, so mobile and desktop players are on equal terms. This is another reason
   to have no speed scoring, since typing on a phone is slower.
 
-## 11. Visual direction: the bistro *(decided)*
+## 11. Visual direction: a bar at night *(decided)*
 
-The whole game takes place in a French bistro, with warm evening or afternoon light. Other players are the
-customers at the zinc bar.
+Lampo takes place at one bar counter, at night: dark green, brass, marble and dark wood, with ivory text. Brass is
+the only accent. There are no mascots and no day version.
 
-- **Text lives in the room.** The menu is chalked on the blackboard, and players' answers appear on the slates they
-  hold. Anything that must stay readable or be typed into sits on a plain paper card.
-- **Rendered, then layered.** The room is a scripted Blender scene (`art/bistrot/scene.py`) rendered as four
-  layers of images. The browser moves the layers for depth and camera moves, and adds steam, dust and candlelight.
-  It needs no 3D engine, so phones get the same picture as desktop.
-- **Two framings**, landscape and portrait, each rendered separately rather than cropped.
-- **Customers react**: blink, write, happy, sad. Expressions are small face images laid over the customers.
-- Reduced-motion settings turn off the camera drift, blinking and particles.
+- **A lamp is a player.** Each player has a hanging lamp and a glass on the counter. A right answer keeps the lamp
+  on and the glass full. A wrong or missing answer switches it off and empties the glass. Words always say the same
+  thing next to it, and counts are worded "bonnes réponses", never "lampes".
+- **Rounds are "tournées"** in the interface.
+- **Pieces, not scenes.** `art/tournee/pieces.py` renders the wall, the counter, the lamps and the glasses as separate
+  pictures, and `art/tournee/build.sh` writes them for the site. The page places them for 1 to 12 players, so every
+  screen size shares them.
+- **Phones** show lamps and glasses for up to four players. Beyond that, a list gives names, answers and points.
+- **Home** keeps a panel on each side of the name. They hold the rules and the table code for now, and will make
+  room for progress and rankings.
+- Reduced-motion settings turn off every animation.
 
-Test page: `prototypes/bistrot/index.html`.
+The first look, a daytime bistro with customers, stays in `art/bistrot` and `prototypes/bistrot` for reference only.
 
 ## 12. Decisions log
 

@@ -1,7 +1,6 @@
-import '@fontsource/caveat-brush/latin-400.css';
-import '@fontsource/cabin/latin-500.css';
-import '@fontsource/cabin/latin-700.css';
-import './room.css';
+import '@fontsource/federo/latin-400.css';
+import '@fontsource/figtree/latin-500.css';
+import '@fontsource/figtree/latin-600.css';
 import './game.css';
 import { render, type ComponentChildren } from 'preact';
 import { createPortal } from 'preact/compat';
@@ -10,9 +9,9 @@ import { JOKER_EACH, MAX_PLAYERS, MAX_TEXT, MIN_PUBLIC, type Mode, type View } f
 import { THEMES } from '../../../packages/rules/themes.ts';
 import * as account from './account.ts';
 import { act, clearError, comeBack, enter, leave, returning as isReturning, serverNow, subscribe, wake, type State } from './net.ts';
-import { Cross, Google, Joker as JokerIcon, Moon, Nothing, Pen, Sun, Tick } from './icons.tsx';
+import { Cross, Google, Joker as JokerIcon, Nothing, Pen, Tick } from './icons.tsx';
 import * as fx from './fx.ts';
-import * as scene from './scene.js';
+import { Lamps, Seats } from './room.tsx';
 
 const $ = (id: string) => document.getElementById(id)!;
 const BAND = { facile: 'Facile', moyen: 'Moyen', difficile: 'Difficile' } as const;
@@ -21,40 +20,12 @@ const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0');
 const plain = (n: number) => String(n).replace('-', '−');
 /** French puts a space before ? ! : ; and it must never start a line. */
 const tidy = (s: string) => s.replace(/ ([?!:;»])/g, '\u00a0$1');
+/** Room for the players' names under the lamps. Keep in step with game.css. */
+const wide = matchMedia('(min-width: 900px) and (min-height: 600px)');
 const rank = (i: number) => (i ? `${i + 1}e` : '1er');
 const remember = (k: string, v?: string) => { try { if (v !== undefined) localStorage.setItem(k, v); return localStorage.getItem(k) ?? ''; } catch { return ''; } };
 
-type Player = View['players'][number];
 type Dialog = { kind: 'create' } | { kind: 'solo' } | { kind: 'public' } | { kind: 'join'; code: string } | { kind: 'me' };
-
-/* ------------------------------------------------ the customers at the bar */
-const SEATS = [1, 0, 2];  // Tom first, then Léa, then Inès
-function paint(v: View | null) {
-  if (!v) { for (const i of SEATS) { scene.write(i, '', ''); scene.feel(i, ''); } return; }
-  const others = v.players.filter(p => p.id !== v.you?.id && !p.left), me = v.players.find(p => p.id === v.you?.id);
-  // With more than three opponents, each round puts the next three in front.
-  const shift = others.length > 3 ? ((Math.max(1, v.round) - 1) * 3) % others.length : 0;
-  SEATS.forEach((seat, k) => {
-    const p: Player | undefined = k < others.length ? others[(k + shift) % others.length] : undefined;
-    if (!p) {
-      // Empty seats are regulars: they hold a blank slate, and react to you when you practise alone.
-      scene.write(seat, '', '');
-      scene.feel(seat, v.solo && v.phase === 'reveal' && me?.answer ? (me.answer.verdict === 'ok' ? 'happy' : 'sad') : '');
-      return;
-    }
-    const a = p.answer, joker = p.joker ? ' joked' : '';
-    if (!p.connected) scene.write(seat, p.name, 'absent', 'wait');
-    else if (p.watching) scene.write(seat, p.name, 'regarde', 'wait');
-    else if (v.phase === 'theme' || v.phase === 'band') scene.write(seat, p.name, p.id === v.masterId ? 'choisit…' : '', 'wait');
-    else if (v.phase === 'question') scene.write(seat, p.name, p.locked ? 'prêt !' : '…', 'wait' + joker);
-    else if (v.phase === 'vote') scene.write(seat, p.name, '?', 'wait' + joker);
-    else if (v.phase === 'reveal') scene.write(seat, p.name, a?.text || 'rien', (a?.verdict === 'ok' ? 'yes' : a?.verdict === 'none' ? 'wait' : 'no') + joker);
-    else if (v.phase === 'final') scene.write(seat, p.name, p.late ? pts(p.score) : rank(v.players.indexOf(p)), 'yes place');
-    else scene.write(seat, p.name, '');
-    scene.feel(seat, v.phase === 'question' && !p.locked && p.connected && !p.watching ? 'write'
-      : v.phase === 'reveal' && a ? (a.verdict === 'ok' ? 'happy' : 'sad') : v.phase === 'final' && v.players.indexOf(p) === 0 ? 'happy' : '');
-  });
-}
 
 /* ------------------------------------------------ small parts */
 function Clock({ v, bar }: { v: View; bar?: number }) {
@@ -93,7 +64,7 @@ function Door({ d, me, rename, busy, error, close }: { d: Dialog; me: Me; rename
     <Name value={name} set={setName} label={d.kind === 'public' ? 'Ton pseudo, visible de tous' : undefined} />
     {error && <p class="error" role="alert">{error}</p>}
     <div class="row">
-      <button class="go" disabled={busy}>{busy ? 'Le bistrot ouvre…' : { create: 'Ouvrir la table', solo: 'Commencer', public: 'Trouver une table', join: "S'asseoir", me: '' }[d.kind]}</button>
+      <button class="go" disabled={busy}>{busy ? 'Le bar ouvre…' : { create: 'Ouvrir la table', solo: 'Commencer', public: 'Trouver une table', join: "S'asseoir", me: '' }[d.kind]}</button>
       <button type="button" class="quiet" onClick={close}>Retour</button>
     </div>
   </form>;
@@ -157,10 +128,10 @@ function Lobby({ v }: { v: View }) {
   return <>
     <div class="invite"><div><small>Code de la table</small><strong>{v.code}</strong></div><button class="quiet" onClick={share}>{copied ? 'Lien copié' : 'Inviter'}</button></div>
     <ul class="people">{v.players.map(p => <li class={p.connected ? '' : 'off'}>{p.name}{p.id === v.hostId && <small> hôte</small>}{p.id === v.you?.id && <small> toi</small>}</li>)}</ul>
-    <details open={scene.wide.matches}><summary>Réglages : {o.rounds} manches, {o.seconds} s{o.themes.length < Object.keys(THEMES).length ? `, ${o.themes.length} thèmes` : ''}</summary>
+    <details open={wide.matches}><summary>Réglages : {o.rounds} tournées, {o.seconds} s{o.themes.length < Object.keys(THEMES).length ? `, ${o.themes.length} thèmes` : ''}</summary>
       {!host && <p class="hint">Seul l'hôte peut les changer.</p>}
       <div class="options">
-        <label>Manches{pick('rounds', [3, 5, 10, 15, 20], '')}</label>
+        <label>Tournées{pick('rounds', [3, 5, 10, 15, 20], '')}</label>
         <label>Temps par question{pick('seconds', [15, 20, 30, 45, 60], 's')}</label>
         <label>Réponses presque justes<select disabled={!host} value={o.mode} onChange={e => act({ t: 'configure', options: { mode: e.currentTarget.value as Mode } })}>
           <option value="vote">Les joueurs votent</option><option value="arbitre">L'hôte décide</option><option value="auto">Automatique</option></select></label>
@@ -177,10 +148,10 @@ function Lobby({ v }: { v: View }) {
 function Choice({ v }: { v: View }) {
   const mine = v.masterId === v.you?.id, who = v.players.find(p => p.id === v.masterId)?.name ?? '';
   const theme = THEMES[v.theme]?.name;
-  if (!mine) return <><Head v={v}>Manche {v.round} sur {v.options.rounds}</Head>
+  if (!mine) return <><Head v={v}>Tournée {v.round} sur {v.options.rounds}</Head>
     {v.phase === 'theme' ? <><Waiting>{who} choisit le thème.</Waiting><p class="offers">{v.offered.map(t => <span>{THEMES[t].name}</span>)}</p></>
       : <Waiting>{who} a choisi <b>{theme}</b>, et décide de la difficulté.</Waiting>}</>;
-  return <><Head v={v}>Manche {v.round} sur {v.options.rounds}</Head>
+  return <><Head v={v}>Tournée {v.round} sur {v.options.rounds}</Head>
     {v.phase === 'theme' ? <><h2>Choisis le thème</h2><div class="picks">{v.offered.map(t => <button onClick={() => act({ t: 'theme', theme: t })}>{THEMES[t].name}</button>)}</div></>
       : <><h2>{theme}, quelle difficulté ?</h2><div class="picks">
         <button onClick={() => act({ t: 'band', band: 'facile' })}>Facile<small>1 à 3 points</small></button>
@@ -188,7 +159,7 @@ function Choice({ v }: { v: View }) {
         <button onClick={() => act({ t: 'band', band: 'difficile' })}>Difficile<small>4 ou 5 points</small></button></div></>}</>;
 }
 
-const About = ({ v }: { v: View }) => <>{THEMES[v.theme]?.name}, {BAND[v.band].toLowerCase()}, {pts(v.question!.points)}</>;
+const About = ({ v }: { v: View }) => <><span class="long">Tournée {v.round} sur {v.options.rounds}, </span>{THEMES[v.theme]?.name}, {BAND[v.band].toLowerCase()}, {pts(v.question!.points)}</>;
 
 /** Played while the question is open. The big card lands on the screen, then the ribbon stays. */
 function Joker({ v }: { v: View }) {
@@ -221,7 +192,7 @@ function Ask({ v }: { v: View }) {
   const wait = v.players.filter(p => p.connected && !p.watching && !p.locked).map(p => p.name);
   return <><Head v={v} bar={v.options.seconds}><About v={v} /></Head>
     <h2>{tidy(v.question!.text)}</h2>
-    {you.watching ? <Waiting>Tu joues à partir de la prochaine manche.</Waiting> : you.locked
+    {you.watching ? <Waiting>Tu joues à partir de la prochaine tournée.</Waiting> : you.locked
       ? <><p class="mine">{you.text || 'Pas de réponse'}</p>{wait.length > 0 && <Waiting>On attend {wait.length > 3 ? `${wait.length} joueurs` : wait.join(', ')}.</Waiting>}</>
       : <form onSubmit={lock}>
         <div class="reply"><label class="sr" for="rep">Ta réponse</label>
@@ -244,20 +215,20 @@ function Reveal({ v }: { v: View }) {
   const me = v.players.find(p => p.id === v.you?.id), a = me?.answer, ready = v.ready.includes(v.you?.id ?? ''), [reported, setReported] = useState(false), banner = useRef<HTMLDivElement>(null);
   const how = a?.verdict === 'ok' ? 'good' : a?.verdict === 'wrong' ? 'bad' : 'none';
   useEffect(() => { if (a && how !== 'none') fx.play(how, banner.current, a.bonus > 0 || a.rare); }, []);
-  const title = how === 'good' ? (a!.bonus ? 'Joker gagnant !' : a!.rare ? 'Trouvaille !' : 'Bien vu !') : a?.verdict === 'none' ? 'Pas de réponse' : 'Raté !';
+  const title = how === 'good' ? (a!.bonus ? 'Joker gagnant\u00a0!' : a!.rare ? 'Trouvaille\u00a0!' : 'Bien vu\u00a0!') : a?.verdict === 'none' ? 'Pas de réponse' : 'Raté\u00a0!';
   const more = how !== 'good' ? (a?.joker ? 'Le joker est perdu.' : '')
     : [a!.rare && 'Personne d\'autre ne l\'avait.', a!.bonus > 0 && `Bonus du joker : +${a!.bonus}.`, a!.joker && !a!.bonus && 'Personne n\'a raté : pas de bonus.'].filter(Boolean).join(' ');
   const others = v.players.filter(p => p.answer && p.id !== me?.id);
   return <><Head v={v}><About v={v} /></Head>
+    <p class="question">{tidy(v.question!.text)}</p>
+    <p class="truth big" style={{ '--n': Math.max(6, v.question!.answer!.length) }}>{v.question!.answer}</p>
     {a && <div class={`verdict ${how}`} role="status" ref={banner}>{how === 'good' ? <Tick /> : how === 'bad' ? <Cross /> : <Nothing />}
       <div><b>{title}</b>{more && <small>{more}</small>}</div>{(a.gain !== 0 || how !== 'none') && <em>{a.joker && <JokerIcon />}{signed(a.gain)}</em>}</div>}
-    <p class="question">{tidy(v.question!.text)}</p>
-    <p class="truth big">{v.question!.answer}</p>
     {a?.verdict === 'wrong' && <p class="yours">Tu avais écrit « <s>{a.text}</s> ».</p>}
     {others.length > 0 && <ul class="answers">{others.map(p => { const o = p.answer!, right = o.verdict === 'ok'; return <li class={right ? 'right' : ''}>{right ? <Tick /> : o.verdict === 'none' ? <Nothing /> : <Cross />}<b>{p.name}</b>
       <span class={right ? '' : o.text ? 'miss' : 'hint'}>{o.text || 'rien'}</span><em class={o.gain > 0 ? 'up' : o.gain < 0 ? 'down' : ''}>{o.joker && <JokerIcon />}{signed(o.gain)}</em></li>; })}</ul>}
     <div class="row">
-      {!v.you?.watching && <button class="go" disabled={ready} onClick={() => act({ t: 'ready' })}>{ready ? 'On attend les autres' : v.round === v.options.rounds ? 'Voir le classement' : 'Manche suivante'}</button>}
+      {!v.you?.watching && <button class="go" disabled={ready} onClick={() => act({ t: 'ready' })}>{ready ? 'On attend les autres' : v.round === v.options.rounds ? 'Voir le classement' : 'Tournée suivante'}</button>}
       {v.you?.canContest && <button class="quiet" onClick={() => act({ t: 'contest' })}>Contester</button>}
       {v.you?.contested && <span class="hint">On vote juste après.</span>}
       <button class="link" disabled={reported} onClick={() => { act({ t: 'report' }); setReported(true); }}>{reported ? 'Merci, c\'est noté' : 'Signaler la question'}</button>
@@ -266,7 +237,7 @@ function Reveal({ v }: { v: View }) {
 
 function Final({ v }: { v: View }) {
   const host = v.hostId === v.you?.id, me = v.players.findIndex(p => p.id === v.you?.id), max = v.options.rounds;
-  return <><h2>{v.solo ? `Terminé : ${pts(v.players[0]?.score ?? 0)}` : me === 0 ? 'Tu gagnes la partie !' : `${v.players[0]?.name} gagne la partie !`}</h2>
+  return <><h2>{v.solo ? `Terminé : ${pts(v.players[0]?.score ?? 0)}` : me === 0 ? 'Tu gagnes la partie\u00a0!' : `${v.players[0]?.name} gagne la partie\u00a0!`}</h2>
     <ol class="ranks">{v.players.map((p, i) => <li class={p.id === v.you?.id ? 'me' : ''}><b>{p.late ? '–' : rank(i)}</b><span>{p.name}{p.late && <small> arrivé en cours</small>}</span><small>{p.correct} sur {max}</small><em>{plain(p.score)}</em></li>)}</ol>
     <div class="row">{host || v.public ? <button class="go" onClick={() => act({ t: 'again' })}>{v.solo ? 'Rejouer' : 'Rejouer ensemble'}</button> : <Waiting>{v.players.find(p => p.id === v.hostId)?.name} peut relancer une partie.</Waiting>}
       <button class="quiet" onClick={leave}>Quitter</button></div></>;
@@ -287,30 +258,34 @@ function Card({ v }: { v: View }) {
 
 /* ------------------------------------------------ top bar and menu */
 function Top({ v, link, me, open }: { v: View | null; link: State['link']; me: Me | null; open: () => void }) {
-  const [day, setDay] = useState(() => remember('kwiz.day') === '1'), [sure, setSure] = useState(false);
-  useEffect(() => { scene.light(day); remember('kwiz.day', day ? '1' : '0'); }, [day]);
+  const [sure, setSure] = useState(false);
   useEffect(() => { if (sure) { const t = setTimeout(() => setSure(false), 3000); return () => clearTimeout(t); } }, [sure]);
   const playing = v && v.phase !== 'lobby' && v.phase !== 'final';
-  return <><div class="bar">
-    {v && <button class="pill" onClick={() => (sure || !playing ? leave() : setSure(true))}>{sure ? 'Vraiment ?' : 'Quitter'}</button>}
+  return <div id="top"><div class="bar">
+    {v && <button class="plain" onClick={() => (sure || !playing ? leave() : setSure(true))}>{sure ? 'Vraiment ?' : 'Quitter'}</button>}
     {playing && <ul class="scores" aria-label="Scores">{[...v.players].sort((a, b) => b.score - a.score).map(p => <li key={p.id} class={`${p.id === v.you?.id ? 'me' : ''} ${p.connected ? '' : 'off'}`}>{p.name} <b>{plain(p.score)}</b></li>)}</ul>}
-    {me && (me.name || me.signed) && <button class="pill who" aria-label={`Ton profil, ${me.name}`} onClick={open}><span>{me.name || 'Choisis ton pseudo'}</span><Pen /></button>}
     <span class="end" />
-    {me && !me.signed && account.ready && <button class="pill google" onClick={() => { account.goToGoogle('menu').catch(open); }}><Google /><span>Se connecter<span class="long"> avec Google</span></span></button>}
-    <button class={`pill round ${playing ? 'spare' : ''}`} title={day ? 'Passer au soir' : "Passer à l'après-midi"} aria-label={day ? 'Passer au soir' : "Passer à l'après-midi"} onClick={() => setDay(!day)}>{day ? <Moon /> : <Sun />}</button></div>
-    {link === 'lost' && <p class="lost" role="alert">Connexion perdue, on te ramène à ta table…</p>}</>;
+    {me && (me.name || me.signed) && <button class="plain who" aria-label={`Ton profil, ${me.name}`} onClick={open}><span>{me.name || 'Choisis ton pseudo'}</span><Pen /></button>}
+    {me && !me.signed && account.ready && <button class="google" onClick={() => { account.goToGoogle('menu').catch(open); }}><Google /><span>Se connecter<span class="long"> avec Google</span></span></button>}</div>
+    {link === 'lost' && <p class="lost" role="alert">Connexion perdue, on te ramène à ta table…</p>}</div>;
 }
 
 function Menu({ open }: { open: (d: Dialog) => void }) {
-  const [small, setSmall] = useState(innerWidth / innerHeight < .85), [code, setCode] = useState('');
-  useEffect(() => { const f = () => setSmall(innerWidth / innerHeight < .85); addEventListener('resize', f); return () => removeEventListener('resize', f); }, []);
-  const join = <form id="join" onSubmit={e => { e.preventDefault(); open({ kind: 'join', code: code.trim() }); }}>
-    <label class="sr" for="code">Code de la table</label><input id="code" value={code} onInput={e => setCode(e.currentTarget.value.toUpperCase())} placeholder="Code de la table" autoComplete="off" autoCapitalize="characters" spellcheck={false} maxLength={8} /><button>S'asseoir</button></form>;
-  return <>{createPortal(<><h1>Lampo, au menu</h1>
-    {account.ready && <button onClick={() => open({ kind: 'public' })}>Salon public<small>Avec des inconnus, dès {MIN_PUBLIC} joueurs</small></button>}
-    <button onClick={() => open({ kind: 'create' })}>Ouvrir une table<small>Une partie privée entre amis, de 2 à {MAX_PLAYERS}</small></button>
-    <button onClick={() => open({ kind: 'solo' })}>S'entraîner seul<small>Dix questions au comptoir, sans adversaire</small></button>
-    {!small && join}</>, $('board'))}{small && createPortal(join, $('dock'))}</>;
+  const [code, setCode] = useState('');
+  return <main id="menu">
+    <section class="panel rules"><h2>Comment on joue</h2><ol>
+      <li>Une question arrive, et chacun écrit sa réponse.</li>
+      <li>Si tu as juste, ta lampe reste allumée. Sinon, elle s'éteint et ton verre se vide.</li>
+      <li>Sûr de toi ? Joue un joker : +{JOKER_EACH} par joueur qui rate.</li></ol></section>
+    <section class="panel sign"><h1>Lampo</h1>
+      {account.ready ? <><button class="go" onClick={() => open({ kind: 'public' })}>Entrer au salon public</button><p>Avec des inconnus, dès {MIN_PUBLIC} joueurs</p></>
+        : <><button class="go" onClick={() => open({ kind: 'create' })}>Ouvrir une table</button><p>Une partie privée, de 2 à {MAX_PLAYERS}</p></>}</section>
+    <section class="panel"><h2>Rejoindre une table</h2>
+      <form id="join" onSubmit={e => { e.preventDefault(); open({ kind: 'join', code: code.trim() }); }}>
+        <label for="code">Le code que ton ami t'a donné</label><div><input id="code" value={code} onInput={e => setCode(e.currentTarget.value.toUpperCase())} placeholder="Code" autoComplete="off" autoCapitalize="characters" spellcheck={false} maxLength={8} /><button class="quiet">S'asseoir</button></div></form></section>
+    <nav class="ways">{account.ready && <button onClick={() => open({ kind: 'create' })}><b>Entre amis</b><span>Une table privée, de 2 à {MAX_PLAYERS}</span></button>}
+      <button onClick={() => open({ kind: 'solo' })}><b>En solo</b><span>Dix questions, sans adversaire</span></button></nav>
+  </main>;
 }
 
 function App() {
@@ -345,9 +320,8 @@ function App() {
   const v = s.view, back = s.link === 'opening' && !dialog, returning = isReturning(), show = !!(v || dialog || back || signing || s.error);
   useEffect(() => { if (s.signin) { setNote('Ta connexion a expiré. Reconnecte-toi.'); setDialog({ kind: 'public' }); } }, [s.signin]);
   useEffect(() => { if (v) setDialog(null); }, [!!v]);
-  useEffect(() => { scene.play(show); }, [show]);
-  useEffect(() => { paint(v); }, [v]);
-  useEffect(() => { $('card').scrollTop = 0; }, [v?.phase, v?.round]);
+  const card = useRef<HTMLElement>(null);
+  useEffect(() => { if (card.current) card.current.scrollTop = 0; }, [v?.phase, v?.round]);
   const close = () => { setDialog(null); setNote(''); if (s.link !== 'idle') leave(); clearError(); };
   const open = (d: Dialog) => {
     clearError(); setNote('');
@@ -357,20 +331,23 @@ function App() {
     setDialog(null);
     toEntry(d, me.name, d.kind === 'join' ? d.code : '');
   };
-  return <><Menu open={open} />
-    {createPortal(<Top v={v} link={s.link} me={show ? null : me} open={() => { setNote(''); setDialog({ kind: 'me' }); }} />, $('top'))}
-    {createPortal(v ? <Card v={v} /> : signing ? <Waiting>Connexion en cours…</Waiting>
-      : dialog?.kind === 'me' ? <Profile me={me} rename={rename} signedOut={signedOut} error={note} setError={setNote} close={close} />
-      : dialog?.kind === 'public' && !me.signed ? <SignIn error={note || s.error} setError={setNote} close={close} />
-      : dialog ? <Door key={dialog.kind} d={dialog} me={me} rename={rename} busy={s.link === 'opening'} error={note || s.error} close={close} />
-      : s.error ? <><h2>{s.error}</h2><div class="row"><button class="go" onClick={close}>Retour au menu</button></div></> : back ? <><Waiting>{returning ? 'On retrouve ta table…' : 'Le bistrot ouvre…'}</Waiting>{!returning && <button class="quiet" onClick={close}>Retour</button>}</> : null, $('card'))}</>;
+  const inside = v ? <Card v={v} /> : signing ? <Waiting>Connexion en cours…</Waiting>
+    : dialog?.kind === 'me' ? <Profile me={me} rename={rename} signedOut={signedOut} error={note} setError={setNote} close={close} />
+    : dialog?.kind === 'public' && !me.signed ? <SignIn error={note || s.error} setError={setNote} close={close} />
+    : dialog ? <Door key={dialog.kind} d={dialog} me={me} rename={rename} busy={s.link === 'opening'} error={note || s.error} close={close} />
+    : s.error ? <><h2>{s.error}</h2><div class="row"><button class="go" onClick={close}>Retour au menu</button></div></> : back ? <><Waiting>{returning ? 'On retrouve ta table…' : 'Le bar ouvre…'}</Waiting>{!returning && <button class="quiet" onClick={close}>Retour</button>}</> : null;
+  return <div id="room" class={`${show ? 'game' : 'home'} ${v ? `at-${v.phase}` : ''} ${v && v.players.length > 4 ? 'many' : ''}`}>
+    <Lamps v={v} />
+    <Top v={v} link={s.link} me={show ? null : me} open={() => { setNote(''); setDialog({ kind: 'me' }); }} />
+    {show ? <section id="card" class="panel" ref={card} aria-label="Table de jeu">{inside}</section> : <Menu open={open} />}
+    <div id="counter">{v && <Seats v={v} />}{!show && <div class="deco" aria-hidden="true"><img src="/img/glass1.webp" alt="" /><img src="/img/glass0.webp" alt="" /></div>}</div>
+  </div>;
 }
 
 // Phone keyboards cover the page without resizing it: lift the card above them.
 const vv = window.visualViewport;
-const lift = () => { document.documentElement.style.setProperty('--kb', `${Math.max(0, Math.round(innerHeight - vv!.height - vv!.offsetTop))}px`); };
+const lift = () => { const kb = Math.max(0, Math.round(innerHeight - vv!.height - vv!.offsetTop)); document.documentElement.style.setProperty('--kb', `${kb}px`); document.documentElement.classList.toggle('typing', kb > 120); };
 vv?.addEventListener('resize', lift);
 vv?.addEventListener('scroll', lift);
 
-render(<App />, document.createElement('div'));
-scene.layout();
+render(<App />, $('app'));

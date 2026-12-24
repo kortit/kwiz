@@ -1,9 +1,9 @@
 /** Big moments: a right answer, a wrong one, a joker landing on the table. Decoration only, the card says it in words. */
 export type Moment = 'good' | 'bad' | 'joker';
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
-const canvas = document.getElementById('fx') as HTMLCanvasElement, flash = document.getElementById('flash')!, card = document.getElementById('card')!;
+const canvas = document.getElementById('fx') as HTMLCanvasElement, flash = document.getElementById('flash')!;
 const pen = canvas.getContext('2d')!;
-const COLOURS = { good: ['#2fa36b', '#8fdc9b', '#ffe08a', '#fffaf0', '#e9a23b'], joker: ['#ffe08a', '#f4b63f', '#fffaf0'] };
+const COLOURS = { good: ['#e0b562', '#ffe2a8', '#f3e9d2', '#b8893f'], joker: ['#e0b562', '#ffe2a8', '#f3e9d2'] };
 
 interface Bit { x: number; y: number; vx: number; vy: number; size: number; turn: number; spin: number; life: number; colour: string; round: boolean }
 let bits: Bit[] = [], raf = 0, last = 0;
@@ -34,10 +34,11 @@ export function play(what: Moment, from: Element | null, strong = false) {
   if (calm.matches) return;
   flash.className = what;
   flash.animate([{ opacity: 0 }, { opacity: 1, offset: .12 }, { opacity: 0 }], { duration: what === 'bad' ? 1100 : 900, easing: 'ease-out' });
-  // `translate` adds to the `transform` that places the card, so the two never fight.
-  if (what === 'bad') card.animate({ translate: ['0', '-16px', '14px', '-10px', '7px', '-3px', '0'] }, { duration: 520, easing: 'ease-out' });
-  if (what === 'joker') card.animate({ translate: ['0', '0 10px', '0 -4px', '0'] }, { duration: 380, delay: 230, easing: 'ease-out' });
-  const b = from?.getBoundingClientRect(), n = what === 'bad' ? 0 : (what === 'good' ? 90 : 36) * (strong ? 2 : 1);
+  // `translate` leaves the card's own `transform` alone.
+  const card = document.getElementById('card');
+  if (what === 'bad') card?.animate({ translate: ['0', '-7px', '6px', '-4px', '2px', '0'] }, { duration: 520, easing: 'ease-out' });
+  if (what === 'joker') card?.animate({ translate: ['0', '0 10px', '0 -4px', '0'] }, { duration: 380, delay: 230, easing: 'ease-out' });
+  const b = from?.getBoundingClientRect(), n = what === 'bad' ? 0 : (what === 'good' ? 46 : 26) * (strong ? 2 : 1);
   if (!b || !n) return;
   const d = Math.min(2, devicePixelRatio), colours = COLOURS[what === 'good' ? 'good' : 'joker'];
   canvas.width = innerWidth * d; canvas.height = innerHeight * d;
