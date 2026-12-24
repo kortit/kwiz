@@ -85,14 +85,22 @@ test('a joker pays for each opponent who fails, up to a limit, and only if you a
   expect(play(4, 'Rome', 3)).toMatchObject({ gain: 0, bonus: 0 });
 });
 
-test('a joker is played during the question, even after locking in, seen by all, and only once', () => {
+test('a joker is played during the question, even after locking in, hidden from the others until the reveal, and only once', () => {
   const t = start('a', 'b').do({ t: 'joker', id: 'a' });
   expect(t.room.players[0].jokers).toBe(0);
   t.ask().lock('a', 'Paris').do({ t: 'joker', id: 'a' }).do({ t: 'joker', id: 'a' });
-  expect(view(t.room, 'b', 0).players.map(p => p.joker)).toEqual([true, false]);
+  const seen = (id: string) => view(t.room, id, 0).players.map(p => p.joker);
+  expect([seen('a'), seen('b')]).toEqual([[true, false], [false, false]]);
   expect(view(t.room, 'a', 0).you).toMatchObject({ joker: true, jokersLeft: 2 });
   expect(t.lock('b', 'x').do({ t: 'joker', id: 'b' }).room.entries.b.joker).toBe(false);
   expect(t.gain('a')).toBe(5);
+  expect(seen('b')).toEqual([true, false]);
+});
+
+test('a joker stays hidden during the vote', () => {
+  const t = start('a', 'b').ask('a').lock('a', 'Parys').lock('b', 'x');
+  expect(t.room.phase).toBe('vote');
+  expect(view(t.room, 'b', 0).players.map(p => p.joker)).toEqual([false, false]);
 });
 
 test('someone who left is no prize, and a contest won takes the bonus back', () => {

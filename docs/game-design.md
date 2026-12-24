@@ -106,7 +106,7 @@ These are modular and can each be turned on or off per room. The proposal is to 
 | Twist | How it works | Why |
 |---|---|---|
 | **Le choix de la manche** (*theme draft* and *difficulty pick*) | Each round, a rotating *maître de manche* makes **one choice among 9**: 3 themes drawn at random, each in **Facile / Moyen / Difficile**. One 15 s timer covers it. If it runs out, or 3 s after an absent round master's turn starts, one of the 9 is picked at random. It's always on in public games. Points follow the question's own difficulty (§4). | Gives agency and creates tactical play (pick a theme your rivals are weak in, or push a hard question on one you master), without slowing the game down. |
-| **Le joker** | Played **while the question is open**, even after locking in an answer. If you are right, you earn **+2 for each opponent who fails**, up to +6. If you are wrong you only lose the joker. Three per player per game, and everyone sees who played one. | Rewards knowing what the others don't, and spotting it. |
+| **Le joker** | Played **while the question is open**, even after locking in an answer. If you are right, you earn **+2 for each opponent who fails**, up to +6. If you are wrong you only lose the joker. Three per player per game. The others only find out at the reveal. | Rewards knowing what the others don't, and spotting it. |
 
 The setup phase (§3, step 0) is therefore: round master sees 3 themes × 3 difficulties → picks one → everyone
 sees "*Cinéma, difficile, 4 points*" with the question.
@@ -173,6 +173,7 @@ Test page: `prototypes/bistrot/index.html`.
 | 2026-12-20 | Jokers | Replaced the ×2 wager: played during the question, with bonus points when opponents fail |
 | 2026-12-20 | Home page | Sign-in button and nickname always visible |
 | 2026-12-24 | Round choice | Theme and difficulty merged into one choice among 9, on a single 15 s timer |
+| 2026-12-24 | Jokers | Hidden from the other players until the reveal |
 
 Chosen by Claude to get the first version online, easy to change:
 

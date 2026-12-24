@@ -365,7 +365,8 @@ export function view(r: Room, id: string, now: number) {
       const e = r.entries[p.id];
       return {
         id: p.id, name: p.name, connected: p.connected, watching: p.watching, late: p.late, left: p.left, correct: p.correct,
-        score: p.score + (done && e ? e.gain : 0), locked: !!e?.locked, joker: !!e?.joker,
+        score: p.score + (done && e ? e.gain : 0), locked: !!e?.locked,
+        joker: !!e?.joker && (done || p.id === id),  // a surprise for the others until the reveal
         answer: done && e ? { text: e.text, verdict: e.verdict, gain: e.gain, rare: e.rare, joker: e.joker, bonus: e.bonus } : null,
       };
     }),

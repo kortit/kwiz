@@ -198,11 +198,9 @@ function Joker({ v }: { v: View }) {
     return () => clearTimeout(t);
   }, [you.joker]);
   useEffect(() => { if (landing) fx.play('joker', card.current); }, [landing]);
-  const others = v.players.filter(p => p.joker && p.id !== you.id);
   return <>{you.joker ? <p class="ribbon"><JokerIcon /><b>Joker joué</b><span>+{JOKER_EACH} par joueur qui rate, si tu as juste</span></p>
     : you.jokersLeft > 0 && !you.watching && <button type="button" class="jbtn" onClick={() => act({ t: 'joker' })}><JokerIcon />
       <span><b>Jouer un joker (encore {you.jokersLeft})</b><small>+{JOKER_EACH} par joueur qui rate, si tu as juste</small></span></button>}
-    {others.length > 0 && <p class="jokers" role="status"><JokerIcon />{others.length > 3 ? `${others.length} jokers en face` : `Joker de ${others.map(p => p.name).join(', ')}`}</p>}
     {landing && createPortal(<div class="slam" aria-hidden="true"><div class="jcard" ref={card}><i /><JokerIcon /><b>Joker</b></div></div>, document.body)}</>;
 }
 

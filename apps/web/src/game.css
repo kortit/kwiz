@@ -129,7 +129,6 @@ fieldset:disabled .chip input{cursor:default}
 .jbtn b,.jbtn small{display:block}
 .jbtn small{font-size:15px;line-height:1.25}
 @keyframes offer{from{rotate:-9deg}to{rotate:9deg}}
-.jokers{display:flex;align-items:center;gap:8px;margin-top:10px!important;font-weight:700;color:#8a1f38;animation:land .5s cubic-bezier(.2,1.4,.4,1) both}
 @keyframes rays{to{rotate:360deg}}
 .ribbon{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;margin-top:12px!important;padding:8px 14px;border-radius:6px;background:#f9d98c;color:#3a0f1a}
 .verdict{display:flex;align-items:center;gap:14px;margin-bottom:12px;padding:10px 16px;border-radius:6px;color:#fff;background:#5b463d}
