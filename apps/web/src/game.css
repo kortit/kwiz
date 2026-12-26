@@ -337,9 +337,10 @@ em{font-style:normal;font-weight:600;font-variant-numeric:tabular-nums}
   .low{flex-direction:column;align-items:stretch;margin-top:10px}
   .low .plain{min-height:46px}
   #join{width:100%}
-  .mine-top{padding-right:14px}
   .mine-top .animal{--size:54px}
   .mine-top b{font-size:18px}
+  .mine-top~.end{display:none}
+  .mine-top{margin-right:auto;padding-right:12px;gap:4px}
   #card{top:66px;max-height:calc(100dvh - 78px - var(--ground) - var(--size)*.7);padding:16px 18px}
   .plate{min-width:0;padding:6px 8px 7px}
   .who{font-size:15px}
