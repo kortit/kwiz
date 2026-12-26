@@ -1,4 +1,4 @@
-# Lampo — Architecture (v0.2)
+# Farm Quiz — Architecture (v0.2)
 
 > Status: **first version online** since 2026-12-19: private rooms with guests, and solo practice. Google sign-in and the
 > public queue are built, and go online once the game is registered with Google (`infra/google-client-id`). Rules come from

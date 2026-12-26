@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { apply, canReact, jokerBonus, lapsFor, MAX_PLAYERS, newRoom, pointsFor, ranking, toNumber, view, type Event, type Question, type Room } from './game.ts';
 import rows from '../../apps/server/estimates.json';
+import * as looks from './look.ts';
 import { match, normalize } from './match.ts';
 import { THEMES, themesOf } from './themes.ts';
 
@@ -18,6 +19,31 @@ test('themes and points', () => {
   expect(themesOf(['cinéma', 'rock'])).toEqual(['cinema', 'musique']);
   expect(themesOf(['inconnu'])).toEqual(['divers']);
   expect([0, 24, 25, 99, 100].map(pointsFor)).toEqual([1, 1, 2, 4, 5]);
+});
+
+describe('animals', () => {
+  test('a look survives being written and read', () => {
+    let seed = 1;
+    for (let i = 0; i < 300; i++) { const l = looks.random(() => (seed = (seed * 16807) % 2147483647) / 2147483647), s = looks.write(l); expect(looks.read(s)).toEqual(l); expect(s.length).toBeLessThanOrEqual(looks.MAX_LOOK); }
+    expect(new Set(Array.from({ length: 12 }, (_, i) => looks.clean(looks.spare(i)))).size).toBe(12);
+  });
+  test.each(['', 'vache', 'dragon-creme-uni-', 'vache-creme-uni-chapeau.chapeau', 'vache-creme-uni-cloche.foulard', 'vache-creme-uni-bottes.chapeau', 'vache-creme-uni--x', '"><b>-creme-uni-'])('refuses %j', s => { expect(looks.clean(s)).toBe(''); });
+  test('the scarf and the bell take turns', () => {
+    const l = looks.toggle(looks.toggle(looks.read('vache-creme-uni-')!, 'foulard'), 'cloche');
+    expect(l.extras).toEqual(['cloche']);
+    expect(looks.toggle(l, 'cloche').extras).toEqual([]);
+  });
+  test('players keep their animal, and get a free one if they sent none', () => {
+    const t = new Table([]), mine = 'cochon-roux-taches-bottes', look = (id: string) => t.room.players.find(p => p.id === id)!.look;
+    t.do({ t: 'join', id: 'a', name: 'a', key: 'k', look: mine }).do({ t: 'join', id: 'b', name: 'b', key: 'k', look: 'junk' }).do({ t: 'join', id: 'c', name: 'c', key: 'k' });
+    expect(look('a')).toBe(mine);
+    expect([look('b'), look('c')]).toEqual([looks.spare(0), looks.spare(1)]);
+    t.do({ t: 'look', id: 'b', look: mine }).do({ t: 'look', id: 'c', look: 'junk' });
+    expect([look('b'), look('c')]).toEqual([mine, looks.spare(1)]);
+    t.do({ t: 'start', id: 'a' }).do({ t: 'look', id: 'b', look: looks.spare(3) });
+    expect(look('b')).toBe(mine);
+    expect(view(t.room, 'c', t.now).players.map(p => p.look)).toEqual([mine, mine, looks.spare(1)]);
+  });
 });
 
 class Table {

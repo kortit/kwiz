@@ -38,6 +38,15 @@ describe('sign-in', () => {
   });
 });
 
+test('an account keeps its nickname and its animal', async () => {
+  const a = make(), { token, look } = (await a.signIn(await proof(), secret))!, mine = 'poule-roux-uni-chapeau';
+  expect(look).toBe('');
+  await a.update((await a.who(token))!, 'Léa', mine);
+  await a.update((await a.who(token))!, '', '');
+  expect(await a.who(token)).toMatchObject({ name: 'Léa', look: mine });
+  expect(await a.signIn(await proof(), secret)).toMatchObject({ name: 'Léa', look: mine });
+});
+
 describe('public queue', () => {
   const socket = () => { const s = { OPEN: 1, readyState: 1, closed: 0, send(_: string) {}, close(c: number) { s.closed = c; } }; return s; };
   const sit = (h: Hub, who: string, s = socket()) => h.queue(s as never, who, who) as Seat;

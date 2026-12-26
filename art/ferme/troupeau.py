@@ -39,8 +39,15 @@ if True:
         S.camera.data.dof.use_dof=True; S.camera.data.dof.focus_distance=12.3; S.camera.data.dof.aperture_fstop=1.2
     else:
         camera((0,-13.5,2.5),(0,0,2.75),42)
-        if MODE=='home':
+        if MODE in('home','troupeau'):
             L=[('mouton',-5.3,-.9,'creme',None,()),('poule',-3.55,-2.3,'roux',None,('chapeau',)),('vache',-2.1,-.5,'creme','taches',('foulard',)),('canard',-.55,-3.0,'creme',None,('bottes',)),('cochon',1.45,-1.6,'creme',None,('lunettes',)),('cheval',3.5,-.2,'brun',None,('cloche',)),('mouton',4.2,-2.4,'noir',None,('chapeau',)),('vache',6.6,.6,'roux','bande',()),('cochon',-4.3,2.4,'ardoise','bande',()),('cheval',-6.6,3.2,'creme','taches',()),('mouton',.1,2.0,'miel',None,()),('poule',1.75,2.2,'creme',None,()),('vache',-1.4,4.3,'noir','bande',()),('mouton',3.4,4.0,'creme',None,()),('cochon',5.6,4.2,'roux','taches',()),('canard',-2.75,2.2,'ardoise',None,()),('mouton',-3.6,6.4,'ardoise',None,()),('cheval',1.2,6.6,'roux',None,()),('mouton',6.8,7.2,'creme',None,()),('vache',4.4,7.8,'miel','taches',()),('mouton',-.6,8.8,'creme',None,())]
             for i,(k,x,y,c,p,a) in enumerate(L): one(k,x,y,rg.uniform(.05,.75)+(pi if i in(7,10,13,17,19) else 0),{'canard':.8,'poule':.86}.get(k,1.02),c,p,a)
+    # The game stacks three pictures to get depth: the sky with its hills, the meadow, and the meadow with its herd.
+    away=[o for o in C.objects if o.type=='MESH' and o.location.y>40]
+    if MODE=='ciel':
+        for o in C.objects: o.hide_render=o.type=='MESH' and o not in away
+    if MODE in('pre','troupeau'):
+        for o in away: o.hide_render=True
+        S.render.film_transparent=True
     sun((math.radians(63),0,math.radians(-62)),3.6,.03,'#ffdca6'); light((6,-12,8),(0,0,1),300,6,'#cfe0ee')
 out()

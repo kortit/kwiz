@@ -1,6 +1,7 @@
-/** The bar itself: a lamp over each player, their glass on the counter, and what they are doing. No game logic. */
+/** The meadow: each player's animal, and what they are doing. No game logic. */
 import type { ComponentChildren } from 'preact';
 import type { View } from '../../../packages/rules/game.ts';
+import { Animal } from './animal.tsx';
 import { Joker } from './icons.tsx';
 
 type Player = View['players'][number];
@@ -10,18 +11,12 @@ export const num = (n: number) => n.toLocaleString('fr-FR', { maximumFractionDig
 /** Players who share the win are all first. */
 export const place = (v: View, p: Player, i: number) => (i && !v.winners.includes(p.id) ? `${i + 1}e` : '1er');
 
-/** Each player keeps the glass they were given when they sat down. */
-const glasses = new Map<string, number>();
-const glass = (id: string) => { if (!glasses.has(id)) glasses.set(id, glasses.size); return glasses.get(id)! % 4; };
-
-/** A lamp stays on, unless its player is wrong, away, or beaten at the end. In a tie-break, only those who can still win keep theirs. */
-export function lit(v: View, p: Player, i: number) {
-  if (!p.connected) return false;
-  if (v.phase === 'reveal') return p.answer?.verdict === 'ok';
-  if (v.tie) return (v.phase === 'closest' ? v.tie.closest : v.tie.pids).includes(p.id);
-  if (v.phase === 'final') return i === 0 || v.solo || v.winners.includes(p.id);
-  return !p.watching;
-}
+/** Wrong, or no answer: into the mud. */
+export const muddy = (p: Player) => !!p.answer && p.answer.verdict !== 'ok';
+/** Players who can't act right now stand a little further back: away, watching, or out of the tie-break. */
+const aside = (v: View, p: Player) => !p.connected || (v.phase !== 'final' && p.watching) || (!!v.tie && v.phase !== 'final' && !(v.phase === 'closest' ? v.tie.closest : v.tie.pids).includes(p.id));
+/** The ones who jump for joy. */
+const happy = (v: View, p: Player, i: number) => v.phase === 'reveal' ? p.answer?.verdict === 'ok' : v.phase === 'closest' ? v.tie!.closest.includes(p.id) : v.phase === 'final' && !v.solo && (v.winners.length ? v.winners.includes(p.id) : i === 0);
 
 function says(v: View, p: Player, i: number): { line: ComponentChildren; cls?: string; note?: ComponentChildren } {
   const a = p.answer, total = v.phase === 'lobby' ? null : points(p.score);
@@ -40,20 +35,13 @@ function says(v: View, p: Player, i: number): { line: ComponentChildren; cls?: s
   }
 }
 
-/** With nobody at the bar yet, three lamps light the menu. */
-export function Lamps({ v }: { v: View | null }) {
-  const on = v ? v.players.map((p, i) => ({ id: p.id, on: lit(v, p, i) })) : [0, 1, 2].map(i => ({ id: `menu${i}`, on: true }));
-  return <div class={`lamps ${v ? '' : 'idle'}`} aria-hidden="true" style={{ '--n': on.length, '--glow': 1 / Math.sqrt(on.length) }}>
-    {on.map(l => <div key={l.id} class={`lamp ${l.on ? 'on' : 'off'}`}><i class="cord" /><i class="beam" /><img src="/img/lamp-off.webp" alt="" /><img class="lit" src="/img/lamp-on.webp" alt="" /></div>)}</div>;
-}
-
 export function Seats({ v }: { v: View }) {
   return <ul class="seats" aria-label="Joueurs" style={{ '--n': v.players.length }}>{v.players.map((p, i) => {
-    const s = says(v, p, i), full = lit(v, p, i), g = `/img/glass${glass(p.id)}`;
-    return <li key={p.id} data-player={p.id} class={`seat ${p.id === v.you?.id ? 'me' : ''} ${full ? '' : 'out'}`}>
-      <span class="glass" aria-hidden="true"><img src={`${g}-empty.webp`} alt="" /><img class={full ? 'full' : 'full gone'} src={`${g}.webp`} alt="" /></span>
+    const s = says(v, p, i);
+    return <li key={p.id} data-player={p.id} class={`seat ${p.id === v.you?.id ? 'me' : ''} ${muddy(p) ? 'wrong' : ''} ${aside(v, p) ? 'aside' : ''} ${happy(v, p, i) ? 'happy' : ''}`} style={{ '--i': i }}>
+      <Animal look={p.look} muddy={muddy(p)} />
       <span class="plate"><span class="who">{(p.joker || p.answer?.joker) && <Joker />}<span>{p.name}</span></span>
-        <span class={`line ${s.cls ?? ''}`} style={{ '--n': typeof s.line === 'string' ? s.line.length : 1 }}>{s.line}</span>
+        {s.line !== '' && <span class={`line ${s.cls ?? ''}`} style={{ '--n': typeof s.line === 'string' ? s.line.length : 1 }}>{s.line}</span>}
         {s.note && <span class="note">{s.note}</span>}</span></li>;
   })}</ul>;
 }

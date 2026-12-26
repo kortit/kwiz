@@ -64,7 +64,7 @@ export class CosmosStore implements Store {
   async feedback(f: Feedback) { await this.notes.items.create({ ...f, at: new Date().toISOString() }); }
   async loadAccount(id: string) {
     const r = (await this.accounts.item(id, id).read<Account>()).resource;
-    return r ? { id: r.id, name: r.name, since: r.since } : null;
+    return r ? { id: r.id, name: r.name, look: r.look, since: r.since } : null;
   }
   async saveAccount(a: Account) { await this.accounts.items.upsert(a); }
   dropAccount(id: string) { return drop(this.accounts, id); }

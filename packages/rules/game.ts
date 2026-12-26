@@ -2,6 +2,7 @@
  * The rules of a game, with no network, storage or clock inside.
  * `apply` changes the room for one event and returns what the server must do next.
  */
+import * as looks from './look.ts';
 import { match, normalize } from './match.ts';
 import { THEMES } from './themes.ts';
 
@@ -14,7 +15,7 @@ export interface Estimate { id: string; text: string; answer: number; unit: stri
 /** `laps`: how many times each player chooses. 0 lets the size of the table decide. */
 export interface Options { laps: number; seconds: number; mode: Mode; jokers: boolean; themes: string[] }
 export interface Player {
-  id: string; name: string; key: string; connected: boolean; offAt: number; left: boolean;
+  id: string; name: string; look: string; key: string; connected: boolean; offAt: number; left: boolean;
   watching: boolean; late: boolean;
   score: number; correct: number; weight: number; jokers: number; contests: number;
   /** Public tables only: whose account it is, and how many questions in a row went by without a sign of life. */
@@ -37,7 +38,8 @@ export interface Room {
   winners: string[];
 }
 export type Event =
-  | { t: 'join'; id: string; name: string; key: string; account?: string }
+  | { t: 'join'; id: string; name: string; look?: string; key: string; account?: string }
+  | { t: 'look'; id: string; look: string }
   | { t: 'online' | 'offline' | 'leave' | 'back' | 'start' | 'ready' | 'contest' | 'again' | 'joker'; id: string }
   | { t: 'configure'; id: string; options: Partial<Options> }
   | { t: 'choose'; id: string; theme: string; band: Band }
@@ -112,6 +114,13 @@ function cleanName(r: Room, raw: string) {
   let out = name, n = 2;
   while (r.players.some(p => !p.left && p.name.toLowerCase() === out.toLowerCase())) out = `${name.slice(0, 13)} ${n++}`;
   return out;
+}
+
+/** The animal they chose, or one nobody has here. */
+function lookOf(r: Room, raw = '') {
+  let i = 0;
+  while (i < MAX_PLAYERS && r.players.some(p => !p.left && p.look === looks.spare(i))) i++;
+  return looks.clean(raw) || looks.spare(i);
 }
 
 function passHost(r: Room) {
@@ -405,7 +414,7 @@ function step(r: Room, e: Event, c: Ctx): Effect[] {
     if (find(r, e.id) || r.players.filter(p => !p.left).length >= MAX_PLAYERS) return [];
     const started = r.phase !== 'lobby';
     r.players.push({
-      id: e.id, name: cleanName(r, e.name), key: e.key, connected: true, offAt: 0, left: false,
+      id: e.id, name: cleanName(r, e.name), look: lookOf(r, e.look), key: e.key, connected: true, offAt: 0, left: false,
       watching: started, late: started && r.phase !== 'final', score: 0, correct: 0, weight: 0, jokers: 0, contests: 0,
       account: e.account, missed: 0,
     });
@@ -432,6 +441,9 @@ function step(r: Room, e: Event, c: Ctx): Effect[] {
       if (r.masterId === p.id && r.phase === 'choice') r.deadline = Math.min(r.deadline, c.now + TIME.away);
       return advance(r, c);
     case 'back': return [];  // signs of life are noted above; the next round counts this player in
+    case 'look':
+      if (r.phase === 'lobby') p.look = looks.clean(e.look) || p.look;
+      return [];
     case 'configure':
       if (host && r.phase === 'lobby') r.options = cleanOptions(e.options, r.options);
       return [];
@@ -517,7 +529,7 @@ export function view(r: Room, id: string, now: number) {
     players: (r.phase === 'final' ? ranking(r) : r.players.filter(p => !p.left)).map(p => {
       const e = r.entries[p.id];
       return {
-        id: p.id, name: p.name, connected: p.connected, watching: p.watching, late: p.late, left: p.left, correct: p.correct,
+        id: p.id, name: p.name, look: p.look, connected: p.connected, watching: p.watching, late: p.late, left: p.left, correct: p.correct,
         score: p.score + (done && e ? e.gain : 0), locked: !!e?.locked || (r.phase === 'choice' && p.id in r.picks),
         joker: !!e?.joker && (done || p.id === id),  // a surprise for the others until the reveal
         guess: r.phase === 'closest' && e ? toNumber(e.text) : null,

@@ -1,4 +1,4 @@
-# Lampo — Game Design (draft v0.1)
+# Farm Quiz — Game Design (draft v0.1)
 
 > Status: **proposal**, open for discussion. Decided on 2026-12-19: scoring, v1 twists, public matchmaking, guest play, visual direction (see §12).
 
@@ -32,9 +32,9 @@ Consequences:
 
 ## 3. Core loop
 
-A **game** (*partie*) is a sequence of **rounds** (*manches*), about 10, grouped in **laps** (*tournées*).
-In one lap, every player is round master once, so **everyone chooses equally often**. A last round, *la dernière
-tournée*, closes the game (§3b). Each round has these phases:
+A **game** (*partie*) is a sequence of **rounds** (*manches*), about 10, grouped in **laps** (*tours*).
+In one lap, every player is round master once, so **everyone chooses equally often**. A last round, *le dernier
+tour*, closes the game (§3b). Each round has these phases:
 
 ```
  ┌─ 0. SETUP (optional) ── theme and difficulty, one choice .. ~8 s
@@ -50,7 +50,7 @@ tournée*, closes the game (§3b). Each round has these phases:
 That is about 45–60 s per round, so **a 10-round game lasts roughly 10 minutes**.
 No speed bonus: locking in early only speeds the game up for everyone.
 
-### 3b. Laps and la dernière tournée *(decided)*
+### 3b. Laps and le dernier tour *(decided)*
 
 By default the size of the table sets the number of laps. The host can choose 1 to 5 instead.
 
@@ -67,7 +67,7 @@ By default the size of the table sets the number of laps. The host can choose 1 
 - Someone **away** is passed over. They choose later in the lap if they come back, otherwise the turn is lost.
 - Someone who **joins late** gets a turn in each lap that starts after they arrive.
 
-**La dernière tournée** is always the last round. A bell announces it and the lights dim.
+**Le dernier tour** is always the last round. A bell announces it and the sun sets.
 - **The whole table votes** among 3 themes, so nobody gets an extra choice. A tie is drawn at random. The difficulty is *Moyen*.
 - **The question's points count double**, *Trouvaille* included. The joker bonus does not double.
 - Solo practice has no finale: it stays at ten questions.
@@ -82,7 +82,7 @@ If the best score is shared after the finale, one **number question** settles it
 - A tied player who doesn't answer loses to one who does. If only one is still at the table, they win.
 - Ties lower down are settled silently (§4). Players who joined late are unranked, so they can't be tied. No tie-break in solo practice.
 
-At the bar, only the lamps of players who can still win stay on, then only the closest one.
+In the meadow, the players who can't win any more step back, then everyone but the closest one.
 
 The questions are our own, in `apps/server/estimates.json`. Each has one exact answer, a unit, and a source or a calculation.
 They must be stable over time or dated, and are left out when sources disagree.
@@ -146,7 +146,7 @@ These are modular and can each be turned on or off per room. The proposal is to 
 |---|---|---|
 | **Le choix de la manche** (*theme draft* and *difficulty pick*) | Each round, the *maître de manche*, a role each player holds once per lap (§3b), makes **one choice among 9**: 3 themes drawn at random, each in **Facile / Moyen / Difficile**. One 15 s timer covers it. If it runs out, or 3 s after an absent round master's turn starts, one of the 9 is picked at random. It's always on in public games. Points follow the question's own difficulty (§4). | Gives agency and creates tactical play (pick a theme your rivals are weak in, or push a hard question on one you master), without slowing the game down. |
 | **Le joker** | Played **while the question is open**, even after locking in an answer. If you are right, it pays by the **share of opponents who fail**: +2 for at least half, +4 for three quarters, +6 for all. Against a single opponent it pays +2. If you are wrong you only lose the joker. Two per player per game, and the others only find out at the reveal. | Rewards knowing what the others don't, and spotting it. |
-| **Les réactions** | Whoever is **waiting for the others** can send *Santé !*, *Ha ha !*, *Hmm…* or *Alors ?* It rises from their glass on everyone else's screen. Nothing is scored or saved, and someone still answering can't send any. At most one every 0.7 s. | Gives something to do while waiting, and adds life to the table. |
+| **Les réactions** | Whoever is **waiting for the others** can send *Bravo !*, *Ha ha !*, *Hmm…* or *Alors ?* It rises from their animal on everyone else's screen. Nothing is scored or saved, and someone still answering can't send any. At most one every 0.7 s. | Gives something to do while waiting, and adds life to the table. |
 
 The setup phase (§3, step 0) is therefore: round master sees 3 themes × 3 difficulties → picks one → everyone
 sees "*Cinéma, difficile, 4 points*" with the question.
@@ -182,26 +182,24 @@ sees "*Cinéma, difficile, 4 points*" with the question.
 - No action needs precision or a hover, so mobile and desktop players are on equal terms. This is another reason
   to have no speed scoring, since typing on a phone is slower.
 
-## 11. Visual direction: a bar at night *(decided)*
+## 11. Visual direction: a farm in the mist *(on trial)*
 
-Lampo takes place at one bar counter, at night: dark green, brass, marble and dark wood, with ivory text. Brass is
-the only accent. There are no mascots and no day version.
+Farm Quiz takes place in one misty meadow: grey-green hills, dark green, cream and mud brown. Animals have simple
+shapes and natural coats, with no cartoon faces. Titles are in Caprasimo, text in Figtree.
 
-- **A lamp is a player.** Each player has a hanging lamp and a glass on the counter. A right answer keeps the lamp
-  on and the glass full. A wrong or missing answer switches it off and empties the glass. Words always say the same
-  thing next to it, and counts are worded "bonnes réponses", never "lampes".
-- **Depth without a 3D engine.** The wall, the shelves of bottles, the counter and a blurred candle are separate layers.
-  `apps/web/src/depth.ts` slides near ones more than far ones, swings the lamps, and adds dust and steam. The shelves
-  come closer when a game opens. What hangs behind the lamps stays dark, so it is clear which ones are lit.
-- **Pieces, not scenes.** `art/tournee/pieces.py` renders every layer and object as separate
-  pictures, and `art/tournee/build.sh` writes them for the site. The page places them for 1 to 12 players, so every
-  screen size shares them.
-- **Phones** show lamps and glasses for up to four players. Beyond that, a list gives names, answers and points.
-- **Home** keeps a panel on each side of the name. They hold the rules and the table code for now, and will make
-  room for progress and rankings.
+- **An animal is a player.** A right answer makes it jump for joy, a wrong or missing one puts it in the mud. Words
+  always say the same thing next to it.
+- **Everyone dresses their own**, from the home page or the lobby: six animals, six coats, three patterns, five
+  accessories (the scarf and the bell share the neck). It is kept on the device, and on the account for signed-in
+  players. It is written as a short text such as `vache-creme-taches-foulard`: see `packages/rules/look.ts`.
+- **Layers, not scenes.** `art/ferme` renders one sheet per animal, with each coat, pattern and accessory as a separate
+  picture: `apps/web/src/animal.tsx` stacks them. Sky, grass and the home page's herd are separate too, and
+  `apps/web/src/depth.ts` slides near ones more than far ones.
+- **Phones** show the animals for up to four players. Beyond that, a list gives names, answers and points.
 - Reduced-motion settings turn off every animation.
 
-The first look, a daytime bistro with customers, stays in `art/bistrot` and `prototypes/bistrot` for reference only.
+Earlier looks stay for reference only: a daytime bistro (`art/bistrot`, `prototypes/bistrot`) and a bar at night
+called Lampo (`art/tournee`), which is still the live one.
 
 ## 12. Decisions log
 
@@ -217,6 +215,8 @@ The first look, a daytime bistro with customers, stays in `art/bistrot` and `pro
 | 2026-12-24 | Visual direction | A sober bar at night, replaces the first bistro. Each player is a lamp and a glass, each theme a bottle that fills with mastery. Scenes in `art/tournee/` |
 | 2026-12-24 | Name | **Lampo**, a flash in Italian, with a lamp in it: a player's lamp stays lit when they are right. "Kwiz" was a draft name; it only remains in Azure resources, browser storage keys and the repository, which players never see |
 | 2026-12-24 | Theme choice | Counted in laps, so everyone chooses equally often |
+| 2026-12-26 | Visual direction | A misty farm with an animal for each player, to customise. Replaces the bar at night once released |
+| 2026-12-26 | Name | **Farm Quiz**, working name. It says what the game is |
 | 2026-12-24 | Finale | *La dernière tournée*: the table votes for the theme, points count double |
 | 2026-12-24 | Joker bonus | Paid by the share of opponents who fail, no longer +2 for each |
 | 2026-12-24 | Jokers per game | Two each instead of three |
@@ -234,7 +234,7 @@ Chosen by Claude to get the first version online, easy to change:
 | Difficulty pick | Free choice every time |
 | Joker | You must be right yourself to get the bonus. Paid by share, so it is worth the same at any table size. No answer counts as failing, but not for someone who left or lost their connection. A won contest takes the bonus back. No jokers in solo practice |
 | Nickname | Asked once, then kept on the device, and on the account for signed-in players |
-| More than 4 players | Everyone has a lamp and a glass on a computer. Phones switch to the score strip and the answer list |
+| More than 4 players | Everyone's animal is in the meadow on a computer. Phones switch to the score strip and the answer list |
 | Solo practice | Added: ten questions alone, to try the game without friends |
 | Public queue | Built. Everyone gets the same settings: laps set by the table size, 30 s, vote, jokers. A silent player is skipped after 2 missed questions, and the game ends if only one player is left |
 

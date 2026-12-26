@@ -1,18 +1,22 @@
-import '@fontsource/federo/latin-400.css';
+import '@fontsource/caprasimo/latin-400.css';
 import '@fontsource/figtree/latin-500.css';
 import '@fontsource/figtree/latin-600.css';
+import '@fontsource/figtree/latin-700.css';
 import './game.css';
 import { render, type ComponentChildren } from 'preact';
 import { createPortal } from 'preact/compat';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { BANDS, JOKER_MAX, JOKER_MIN, lapsFor, MAX_LAPS, MAX_PLAYERS, MAX_TEXT, MAX_TIES, MIN_PUBLIC, REACT_EVERY, REACTIONS, toNumber, type Mode, type Reaction, type View } from '../../../packages/rules/game.ts';
+import { clean, random, read, write, type Look } from '../../../packages/rules/look.ts';
 import { THEMES } from '../../../packages/rules/themes.ts';
 import * as account from './account.ts';
 import { act, clearError, comeBack, enter, leave, onReaction, returning as isReturning, serverNow, subscribe, wake, type State } from './net.ts';
-import { Bell, Cross, Google, Joker as JokerIcon, Nothing, Pen, REACTION_ICONS, Tick } from './icons.tsx';
+import { Bell, Cross, Google, Joker as JokerIcon, Nothing, REACTION_ICONS, Tick } from './icons.tsx';
 import * as fx from './fx.ts';
 import * as depth from './depth.ts';
-import { Lamps, num, place, Seats } from './room.tsx';
+import { Animal } from './animal.tsx';
+import { Maker } from './maker.tsx';
+import { muddy, num, place, Seats } from './room.tsx';
 
 const $ = (id: string) => document.getElementById(id)!;
 const BAND = { facile: 'Facile', moyen: 'Moyen', difficile: 'Difficile' } as const;
@@ -23,14 +27,14 @@ const list = (names: string[]) => names.length < 2 ? names.join('') : `${names.s
 const plain = (n: number) => String(n).replace('-', '−');
 /** French puts a space before ? ! : ; and it must never start a line. */
 const tidy = (s: string) => s.replace(/ ([?!:;»])/g, '\u00a0$1');
-/** Room for the players' names under the lamps. Keep in step with game.css. */
+/** Room for the players' names under the animals. Keep in step with game.css. */
 const wide = matchMedia('(min-width: 900px) and (min-height: 600px)');
 const remember = (k: string, v?: string) => { try { if (v !== undefined) localStorage.setItem(k, v); return localStorage.getItem(k) ?? ''; } catch { return ''; } };
 
-type Dialog = { kind: 'create' } | { kind: 'solo' } | { kind: 'public' } | { kind: 'join'; code: string } | { kind: 'me' };
+type Dialog = { kind: 'create' } | { kind: 'solo' } | { kind: 'public' } | { kind: 'join'; code: string } | { kind: 'me' } | { kind: 'rules' };
 
 /* ------------------------------------------------ reactions */
-const REACTION_NAMES: Record<Reaction, string> = { sante: 'Santé\u00a0!', rire: 'Ha ha\u00a0!', hmm: 'Hmm…', vite: 'Alors\u00a0?' };
+const REACTION_NAMES: Record<Reaction, string> = { sante: 'Bravo\u00a0!', rire: 'Ha ha\u00a0!', hmm: 'Hmm…', vite: 'Alors\u00a0?' };
 /** A reaction flies up from a point of the screen. */
 function float(kind: Reaction, x: number, y: number, who = '') {
   const all = $('floats'), el = document.createElement('div'), Icon = REACTION_ICONS[kind];
@@ -40,12 +44,12 @@ function float(kind: Reaction, x: number, y: number, who = '') {
   all.append(el);
   setTimeout(() => { render(null, el); el.remove(); }, 2200);
 }
-/** From the sender's glass. A small screen with no counter shows it over the panel instead, with their name. */
+/** From the sender's animal. A small screen with no room for the animals shows it over the panel instead, with their name. */
 function received(v: View | null, id: string, kind: Reaction) {
   const p = v?.players.find(x => x.id === id);
   if (!p) return;
-  const b = document.querySelector(`[data-player="${CSS.escape(id)}"] .glass`)?.getBoundingClientRect();
-  if (b?.width) float(kind, b.left + b.width / 2, b.top + b.height * .6);
+  const b = document.querySelector(`[data-player="${CSS.escape(id)}"] .animal`)?.getBoundingClientRect();
+  if (b?.width) float(kind, b.left + b.width / 2, b.top + b.height * .35);
   else float(kind, innerWidth * (.2 + .6 * Math.random()), innerHeight * .5, p.name);
 }
 let sent = 0;
@@ -95,29 +99,31 @@ function Head({ v, children, bar }: { v: View; children: ComponentChildren; bar?
 const Waiting = ({ children }: { children: ComponentChildren }) => <p class="waiting" role="status">{children}</p>;
 
 /* ------------------------------------------------ cards, one per phase */
-type Me = { name: string; signed: boolean };
+type Me = { name: string; signed: boolean; look: string };
+type Save = (name: string, look?: string) => void;
 const Name = ({ value, set, label = 'Ton prénom ou pseudo' }: { value: string; set: (s: string) => void; label?: string }) =>
   <label>{label}<input class="name" value={value} onInput={e => set(e.currentTarget.value)} required maxLength={16} autoComplete="nickname" /></label>;
-const toEntry = (d: Dialog, name: string, code = '') => enter(d.kind === 'public' ? { t: 'queue', token: account.session(), name }
-  : d.kind === 'join' ? { t: 'join', code, name } : { t: 'create', name, solo: d.kind === 'solo' });
+const toEntry = (d: Dialog, name: string, look: string, code = '') => enter(d.kind === 'public' ? { t: 'queue', token: account.session(), name, look }
+  : d.kind === 'join' ? { t: 'join', code, name, look } : { t: 'create', name, look, solo: d.kind === 'solo' });
 
 /** Asks for what is still missing before sitting down: a table code, or a nickname the first time. */
-function Door({ d, me, rename, busy, error, close }: { d: Dialog; me: Me; rename: (n: string) => void; busy: boolean; error: string; close: () => void }) {
-  const [name, setName] = useState(me.name), [code, setCode] = useState(d.kind === 'join' ? d.code : '');
+function Door({ d, me, save, busy, error, close }: { d: Dialog; me: Me; save: Save; busy: boolean; error: string; close: () => void }) {
+  const [name, setName] = useState(me.name), [code, setCode] = useState(d.kind === 'join' ? d.code : ''), [look, setLook] = useState(me.look);
   const go = (e: SubmitEvent) => {
     e.preventDefault();
     const n = name.trim();
     if (!n) return;
-    rename(n);
-    toEntry(d, n, code);
+    save(n, look);
+    toEntry(d, n, look, code);
   };
   return <form class="door" onSubmit={go}>
-    <h2>{{ create: 'Ouvrir une table', solo: "S'entraîner seul", public: 'Jouer en salon public', join: 'Rejoindre une table', me: '' }[d.kind]}</h2>
+    <h2>{{ create: 'Ouvrir une table', solo: "S'entraîner seul", public: 'Jouer en salon public', join: 'Rejoindre une table', me: '', rules: '' }[d.kind]}</h2>
     {d.kind === 'join' && <label>Code de la table<input class="code" value={code} onInput={e => setCode(e.currentTarget.value.toUpperCase())} required maxLength={8} autoComplete="off" autoCapitalize="characters" spellcheck={false} /></label>}
     <Name value={name} set={setName} label={d.kind === 'public' ? 'Ton pseudo, visible de tous' : undefined} />
+    <div class="mascot"><Animal look={look} /><div><p>Ton animal pour la partie</p><button type="button" class="quiet" onClick={() => setLook(write(random()))}>Un autre</button></div></div>
     {error && <p class="error" role="alert">{error}</p>}
     <div class="row">
-      <button class="go" disabled={busy}>{busy ? 'Le bar ouvre…' : { create: 'Ouvrir la table', solo: 'Commencer', public: 'Trouver une table', join: "S'asseoir", me: '' }[d.kind]}</button>
+      <button class="go" disabled={busy}>{busy ? 'La ferme ouvre…' : { create: 'Ouvrir la table', solo: 'Commencer', public: 'Trouver une table', join: 'Entrer', me: '', rules: '' }[d.kind]}</button>
       <button type="button" class="quiet" onClick={close}>Retour</button>
     </div>
   </form>;
@@ -134,58 +140,75 @@ function SignIn({ error, setError, close }: { error: string; setError: (s: strin
       <button class="quiet" onClick={close}>Retour</button></div><Legal /></>;
 }
 
-/** The player's nickname, and their account if they have one. */
-function Profile({ me, rename, signedOut, error, setError, close }: { me: Me; rename: (n: string) => void; signedOut: () => void; error: string; setError: (s: string) => void; close: () => void }) {
-  const [name, setName] = useState(me.name), [sure, setSure] = useState(false);
+/** The player's animal and nickname, and their account if they have one. */
+function Profile({ me, save, signedOut, error, setError, close }: { me: Me; save: Save; signedOut: () => void; error: string; setError: (s: string) => void; close: () => void }) {
+  const [name, setName] = useState(me.name), [look, setLook] = useState<Look>(() => read(me.look) ?? random()), [sure, setSure] = useState(false);
   const remove = async () => {
     if (!sure) return setSure(true);
     if (await account.remove()) { signedOut(); close(); } else setError("La suppression n'a pas marché. Réessaie.");
   };
-  return <form class="door" onSubmit={e => { e.preventDefault(); if (name.trim()) { rename(name.trim()); close(); } }}>
-    <h2>{me.name ? 'Ton profil' : 'Comment on t\'appelle ?'}</h2>
-    <Name value={name} set={setName} label="Ton pseudo" />
-    <p class="hint">{me.signed ? 'Enregistré sur ton compte : tu le retrouves sur tous tes appareils.' : 'Gardé sur cet appareil. Connecte-toi pour le retrouver partout.'}</p>
-    {error && <p class="error" role="alert">{error}</p>}
-    <div class="row"><button class="go">Enregistrer</button>
-      {!me.signed && account.ready && <button type="button" class="google" onClick={() => { account.goToGoogle('menu').catch(() => setError(BLOCKED)); }}><Google />Se connecter avec Google</button>}
-      <button type="button" class="quiet" onClick={close}>Retour</button></div>
-    {me.signed ? <div class="row legal"><button type="button" class="link" onClick={() => { account.signOut(); signedOut(); close(); }}>Se déconnecter</button>
-      <button type="button" class="link" onClick={remove}>{sure ? 'Confirmer la suppression' : 'Supprimer mon compte'}</button></div> : account.ready && <Legal />}
-  </form>;
+  return <form class="fill" onSubmit={e => { e.preventDefault(); if (name.trim()) { save(name.trim(), write(look)); close(); } }}>
+    <Maker look={look} set={setLook} top={<Name value={name} set={setName} label="Ton pseudo" />}>
+      {error && <p class="error" role="alert">{error}</p>}
+      <div class="row ends"><button class="go">Enregistrer</button><button type="button" class="quiet" onClick={close}>Retour</button></div>
+      <p class="hint">{me.signed ? 'Enregistré sur ton compte : tu le retrouves sur tous tes appareils.' : 'Gardé sur cet appareil. Connecte-toi pour le retrouver partout.'}</p>
+      {!me.signed && account.ready && <button type="button" class="google" onClick={() => { save(name.trim(), write(look)); account.goToGoogle('menu').catch(() => setError(BLOCKED)); }}><Google />Se connecter avec Google</button>}
+      {me.signed ? <div class="row legal"><button type="button" class="link" onClick={() => { account.signOut(); signedOut(); close(); }}>Se déconnecter</button>
+        <button type="button" class="link" onClick={remove}>{sure ? 'Confirmer la suppression' : 'Supprimer mon compte'}</button></div> : account.ready && <Legal />}
+    </Maker></form>;
 }
 
-function Hall({ v }: { v: View }) {
+/** Before the game starts, the others see the changes as they are made. */
+function Dress({ v, me, save, close }: { v: View; me: Me; save: Save; close: () => void }) {
+  const [look, setLook] = useState<Look>(() => read(v.players.find(p => p.id === v.you?.id)?.look ?? me.look) ?? random()), last = useRef('');
+  // Also when the game starts and closes this.
+  useEffect(() => () => { if (last.current) save(me.name, last.current); }, []);
+  const set = (l: Look) => { setLook(l); last.current = write(l); act({ t: 'look', look: last.current }); };
+  return <Maker look={look} set={set}><div class="row ends"><button class="go wide" onClick={close}>C'est bon</button></div></Maker>;
+}
+
+const Rules = ({ close }: { close: () => void }) => <><h2>Comment on joue</h2><ol class="rules">
+  <li>Une question arrive, et chacun écrit sa réponse.</li>
+  <li>Si tu as juste, ton animal saute de joie. Sinon, il finit dans la boue.</li>
+  <li>Sûr de toi{'\u00a0'}? Joue un joker : plus les autres ratent, plus il rapporte.</li></ol>
+  <button class="go" onClick={close}>Compris</button></>;
+
+/** Everyone at the table, for screens with no room for the big animals. */
+const People = ({ v }: { v: View }) => <ul class="people">{v.players.map(p => <li key={p.id} class={p.connected ? '' : 'off'}><Animal look={p.look} />{p.name}{!v.public && p.id === v.hostId && <small> hôte</small>}{p.id === v.you?.id && <small> toi</small>}</li>)}</ul>;
+
+function Hall({ v, dress }: { v: View; dress: () => void }) {
   const n = v.players.filter(p => p.connected).length, miss = MIN_PUBLIC - n;
   return <><Head v={v} bar={v.deadline ? 30 : undefined}>Salon public</Head>
     <h2>{v.deadline ? 'La partie va commencer' : miss > 1 ? `Il manque ${miss} joueurs` : 'Il manque un joueur'}</h2>
-    <ul class="people">{v.players.map(p => <li class={p.connected ? '' : 'off'}>{p.name}{p.id === v.you?.id && <small> toi</small>}</li>)}</ul>
-    <Waiting>{v.deadline ? `Il reste de la place : jusqu'à ${MAX_PLAYERS} joueurs.` : `On commence à ${MIN_PUBLIC}. Garde cette page ouverte.`}</Waiting></>;
+    <People v={v} />
+    <Waiting>{v.deadline ? `Il reste de la place : jusqu'à ${MAX_PLAYERS} joueurs.` : `On commence à ${MIN_PUBLIC}. Garde cette page ouverte.`}</Waiting>
+    <button class="quiet" onClick={dress}>Mon animal</button></>;
 }
 
 const Away = () => <><h2>Tu es toujours là ?</h2><p>Tu as laissé passer deux questions, alors la partie continue sans toi.</p>
   <button class="go wide" onClick={() => act({ t: 'back' })}>Je suis là</button></>;
 
-function Lobby({ v }: { v: View }) {
+function Lobby({ v, dress }: { v: View; dress: () => void }) {
   const host = v.hostId === v.you?.id, o = v.options, [copied, setCopied] = useState(false), n = v.players.filter(p => p.connected).length;
   const link = `${location.origin}/#${v.code}`;
   const share = async () => {
     try {
-      if (navigator.share && matchMedia('(pointer: coarse)').matches) return await navigator.share({ title: 'Lampo', text: `Rejoins ma table, code ${v.code}`, url: link });
+      if (navigator.share && matchMedia('(pointer: coarse)').matches) return await navigator.share({ title: 'Farm Quiz', text: `Rejoins ma table, code ${v.code}`, url: link });
       await navigator.clipboard.writeText(link);
       setCopied(true); setTimeout(() => setCopied(false), 2500);
     } catch { /* closed by the player */ }
   };
-  const auto = lapsFor(v.players.length), laps = o.laps || auto, name = (n: number) => `${n} tournée${n > 1 ? 's' : ''}`;
+  const auto = lapsFor(v.players.length), laps = o.laps || auto, name = (n: number) => `${n} tour${n > 1 ? 's' : ''}`;
   const pick = (k: 'laps' | 'seconds', values: number[], label: (n: number) => string) => <select disabled={!host} value={o[k]} onChange={e => act({ t: 'configure', options: { [k]: Number(e.currentTarget.value) } })}>
     {values.map(x => <option value={x}>{label(x)}</option>)}</select>;
   const toggle = (id: string) => act({ t: 'configure', options: { themes: o.themes.includes(id) ? o.themes.filter(t => t !== id) : [...o.themes, id] } });
   return <>
-    <div class="invite"><div><small>Code de la table</small><strong>{v.code}</strong></div><button class="quiet" onClick={share}>{copied ? 'Lien copié' : 'Inviter'}</button></div>
-    <ul class="people">{v.players.map(p => <li class={p.connected ? '' : 'off'}>{p.name}{p.id === v.hostId && <small> hôte</small>}{p.id === v.you?.id && <small> toi</small>}</li>)}</ul>
+    <div class="invite"><div><small>Code de la table</small><strong>{v.code}</strong></div><button class="quiet" onClick={dress}>Mon animal</button><button class="quiet" onClick={share}>{copied ? 'Lien copié' : 'Inviter'}</button></div>
+    <People v={v} />
     <details open={wide.matches}><summary>Réglages : {name(laps)}, soit {v.total} manches, {o.seconds}&nbsp;s{o.themes.length < Object.keys(THEMES).length ? `, ${o.themes.length} thèmes` : ''}</summary>
       {!host && <p class="hint">Seul l'hôte peut les changer.</p>}
       <div class="options">
-        <label>Tournées, un choix de thème chacun{pick('laps', Array.from({ length: MAX_LAPS + 1 }, (_, i) => i), n => (n ? name(n) : `Automatique (${name(auto)})`))}</label>
+        <label>Tours, un choix de thème chacun{pick('laps', Array.from({ length: MAX_LAPS + 1 }, (_, i) => i), n => (n ? name(n) : `Automatique (${name(auto)})`))}</label>
         <label>Temps par question{pick('seconds', [15, 20, 30, 45, 60], n => `${n} s`)}</label>
         <label>Réponses presque justes<select disabled={!host} value={o.mode} onChange={e => act({ t: 'configure', options: { mode: e.currentTarget.value as Mode } })}>
           <option value="vote">Les joueurs votent</option><option value="arbitre">L'hôte décide</option><option value="auto">Automatique</option></select></label>
@@ -199,16 +222,16 @@ function Lobby({ v }: { v: View }) {
   </>;
 }
 
-/** La dernière tournée: the bell rings, then everyone votes for the theme. */
+/** Le dernier tour: the bell rings, then everyone votes for the theme. */
 function LastRound({ v }: { v: View }) {
   const card = useRef<HTMLDivElement>(null), [ringing, setRinging] = useState(true), you = v.you!;
   useEffect(() => { fx.play('joker', card.current); const t = setTimeout(() => setRinging(false), 1500); return () => clearTimeout(t); }, []);
-  return <><Head v={v} bar={15}>La dernière tournée</Head>
+  return <><Head v={v} bar={15}>Le dernier tour</Head>
     <h2>{you.watching ? 'La table vote pour le thème' : 'Vote pour le thème'}</h2>
     <div class="picks poll">{v.offered.map((t, i) => <button disabled={you.watching} aria-pressed={you.pick === t} onClick={() => act({ t: 'theme', theme: t })}>{THEMES[t].name}<small>{v.tally[i]} voix</small></button>)}</div>
     {(you.pick || you.watching) && <React v={v} />}
     <p class="ribbon"><Bell /><b>Points doublés</b><span>Question moyenne. Le bonus du joker ne double pas.</span></p>
-    {ringing && createPortal(<div class="slam" aria-hidden="true"><div class="jcard bell" ref={card}><i /><Bell /><b>Dernière tournée{'\u00a0'}!</b></div></div>, document.body)}</>;
+    {ringing && createPortal(<div class="slam" aria-hidden="true"><div class="jcard bell" ref={card}><i /><Bell /><b>Dernier tour{'\u00a0'}!</b></div></div>, document.body)}</>;
 }
 
 /** Theme and difficulty in one go: three themes, three difficulties each. */
@@ -221,7 +244,7 @@ function Choice({ v }: { v: View }) {
       : <><Waiting>{who} choisit le thème et la difficulté.</Waiting><p class="offers">{v.offered.map(t => <span>{THEMES[t].name}</span>)}</p><React v={v} /></>}</>;
 }
 
-const About = ({ v }: { v: View }) => <><span class="long">{v.finale ? 'La dernière tournée' : `Manche ${v.round} sur ${v.total}`}, </span>{THEMES[v.theme]?.name}, {BAND[v.band].toLowerCase()}, {pts(v.question!.points)}{v.finale && ' (doublés)'}</>;
+const About = ({ v }: { v: View }) => <><span class="long">{v.finale ? 'Le dernier tour' : `Manche ${v.round} sur ${v.total}`}, </span>{THEMES[v.theme]?.name}, {BAND[v.band].toLowerCase()}, {pts(v.question!.points)}{v.finale && ' (doublés)'}</>;
 
 /** Played while the question is open. The big card lands on the screen, then the ribbon stays. */
 function Joker({ v }: { v: View }) {
@@ -277,7 +300,7 @@ function Vote({ v }: { v: View }) {
 function Reveal({ v }: { v: View }) {
   const me = v.players.find(p => p.id === v.you?.id), a = me?.answer, ready = v.ready.includes(v.you?.id ?? ''), [reported, setReported] = useState(false), banner = useRef<HTMLDivElement>(null);
   const how = a?.verdict === 'ok' ? 'good' : a?.verdict === 'wrong' ? 'bad' : 'none';
-  useEffect(() => { if (a && how !== 'none') fx.play(how, banner.current, a.bonus > 0 || a.rare); }, []);
+  useEffect(() => { if (a && how !== 'none') { const b = document.querySelector('.seat.me .animal'); fx.play(how, b?.getBoundingClientRect().width ? b : banner.current, a.bonus > 0 || a.rare); } }, []);
   useSpace(!v.you?.watching && !ready);
   const title = how === 'good' ? (a!.bonus ? 'Joker gagnant\u00a0!' : a!.rare ? 'Trouvaille\u00a0!' : 'Bien vu\u00a0!') : a?.verdict === 'none' ? 'Pas de réponse' : 'Raté\u00a0!';
   const more = how !== 'good' ? (a?.joker ? 'Le joker est perdu.' : '')
@@ -290,11 +313,11 @@ function Reveal({ v }: { v: View }) {
     {a && <div class={`verdict ${how}`} role="status" ref={banner}>{how === 'good' ? <Tick /> : how === 'bad' ? <Cross /> : <Nothing />}
       <div><b>{title}</b>{more && <small>{more}</small>}</div>{(a.gain !== 0 || how !== 'none') && <em>{a.joker && <JokerIcon />}{signed(a.gain)}</em>}</div>}
     {a?.verdict === 'wrong' && <p class="yours">Tu avais écrit « <s>{a.text}</s> ».</p>}
-    {others.length > 0 && <ul class="answers">{others.map(p => { const o = p.answer!, right = o.verdict === 'ok'; return <li class={right ? 'right' : ''}>{right ? <Tick /> : o.verdict === 'none' ? <Nothing /> : <Cross />}<b>{p.name}</b>
+    {others.length > 0 && <ul class="answers">{others.map(p => { const o = p.answer!, right = o.verdict === 'ok'; return <li class={right ? 'right' : ''}>{right ? <Tick /> : o.verdict === 'none' ? <Nothing /> : <Cross />}<Animal look={p.look} muddy={muddy(p)} /><b>{p.name}</b>
       <span class={right ? '' : o.text ? 'miss' : 'hint'}>{o.text || 'rien'}</span><em class={o.gain > 0 ? 'up' : o.gain < 0 ? 'down' : ''}>{o.joker && <JokerIcon />}{signed(o.gain)}</em></li>; })}</ul>}
     {ready && <React v={v} />}
     <div class="row">
-      {!v.you?.watching && <button class="go" disabled={ready} aria-keyshortcuts="Space" onClick={() => act({ t: 'ready' })}>{ready ? 'On attend les autres' : v.round === v.total ? (tied ? 'Départager les premiers' : 'Voir le classement') : !v.solo && v.round === v.total - 1 ? 'La dernière tournée' : 'Manche suivante'}</button>}
+      {!v.you?.watching && <button class="go" disabled={ready} aria-keyshortcuts="Space" onClick={() => act({ t: 'ready' })}>{ready ? 'On attend les autres' : v.round === v.total ? (tied ? 'Départager les premiers' : 'Voir le classement') : !v.solo && v.round === v.total - 1 ? 'Le dernier tour' : 'Manche suivante'}</button>}
       {v.you?.canContest && <button class="quiet" onClick={() => act({ t: 'contest' })}>Contester</button>}
       {v.you?.contested && <span class="hint">On vote juste après.</span>}
       <button class="link" disabled={reported} onClick={() => { act({ t: 'report' }); setReported(true); }}>{reported ? 'Merci, c\'est noté' : 'Signaler la question'}</button>
@@ -348,7 +371,7 @@ function Closest({ v }: { v: View }) {
       {spots.map(x => <span class={`dot ${x.in ? 'in' : ''} ${x.best ? 'best' : ''}`} style={{ left: `${x.at}%`, '--lane': x.lane }}>{x.p.name.slice(0, 2)}</span>)}<i /></div>
     <p class="truth landed">{num(truth)} {q.unit}</p>
     <div role="status"><h2 class="outcome">{title}</h2></div>
-    <ul class="answers">{all.map(({ p, off, best, in: tied }) => <li class={best ? 'right' : tied ? '' : 'hint'}>{best ? <Tick /> : <Nothing />}<b>{p.id === me ? 'Toi' : p.name}</b>
+    <ul class="answers">{all.map(({ p, off, best, in: tied }) => <li class={best ? 'right' : tied ? '' : 'hint'}>{best ? <Tick /> : <Nothing />}<Animal look={p.look} /><b>{p.id === me ? 'Toi' : p.name}</b>
       <span class={p.guess === null ? 'hint' : ''}>{p.guess === null ? 'rien' : num(p.guess)}{!tied && <small> pour le plaisir</small>}</span><em>{off === Infinity ? '' : off ? `à ${num(off)}` : 'pile !'}</em></li>)}</ul>
     {ready && <React v={v} />}
     {!v.you?.watching && <button class="go wide" disabled={ready} aria-keyshortcuts="Space" onClick={() => act({ t: 'ready' })}>{ready ? 'On attend les autres' : t.closest.length > 1 && t.n < MAX_TIES ? 'Question suivante' : 'Voir le classement'}</button>}</>;
@@ -357,15 +380,15 @@ function Closest({ v }: { v: View }) {
 function Final({ v }: { v: View }) {
   const host = v.hostId === v.you?.id, me = v.players.findIndex(p => p.id === v.you?.id), max = v.total;
   return <><h2>{v.solo ? `Terminé : ${pts(v.players[0]?.score ?? 0)}` : v.winners.length > 1 ? `Victoire partagée entre ${list(v.players.filter(p => v.winners.includes(p.id)).map(p => (p.id === v.you?.id ? 'toi' : p.name)))}\u00a0!` : me === 0 ? 'Tu gagnes la partie\u00a0!' : `${v.players[0]?.name} gagne la partie\u00a0!`}</h2>
-    <ol class="ranks">{v.players.map((p, i) => <li class={p.id === v.you?.id ? 'me' : ''}><b>{p.late ? '–' : place(v, p, i)}</b><span>{p.name}{p.late && <small> arrivé en cours</small>}{v.winners.length === 1 && v.winners[0] === p.id && <small> au plus proche</small>}</span><small>{p.correct} sur {max}</small><em>{plain(p.score)}</em></li>)}</ol>
+    <ol class="ranks">{v.players.map((p, i) => <li class={p.id === v.you?.id ? 'me' : ''}><b>{p.late ? '–' : place(v, p, i)}</b><Animal look={p.look} /><span>{p.name}{p.late && <small> arrivé en cours</small>}{v.winners.length === 1 && v.winners[0] === p.id && <small> au plus proche</small>}</span><small>{p.correct} sur {max}</small><em>{plain(p.score)}</em></li>)}</ol>
     <div class="row">{host || v.public ? <button class="go" onClick={() => act({ t: 'again' })}>{v.solo ? 'Rejouer' : 'Rejouer ensemble'}</button> : <Waiting>{v.players.find(p => p.id === v.hostId)?.name} peut relancer une partie.</Waiting>}
       <button class="quiet" onClick={leave}>Quitter</button></div></>;
 }
 
-function Card({ v }: { v: View }) {
+function Card({ v, dress }: { v: View; dress: () => void }) {
   if (v.you?.idle && v.phase !== 'final') return <Away />;
   switch (v.phase) {
-    case 'lobby': return v.public ? <Hall v={v} /> : <Lobby v={v} />;
+    case 'lobby': return v.public ? <Hall v={v} dress={dress} /> : <Lobby v={v} dress={dress} />;
     case 'choice': return v.finale ? <LastRound v={v} /> : <Choice v={v} />;
     case 'loading': return <Waiting>{v.tie ? 'Égalité en tête\u00a0! On départage.' : 'La question arrive.'}</Waiting>;
     case 'guess': return <Guess key={v.tie!.n} v={v} />;
@@ -385,36 +408,33 @@ function Top({ v, link, me, open }: { v: View | null; link: State['link']; me: M
   return <div id="top"><div class="bar">
     {v && <button class="plain" onClick={() => (sure || !playing ? leave() : setSure(true))}>{sure ? 'Vraiment ?' : 'Quitter'}</button>}
     {playing && <ul class="scores" aria-label="Scores">{[...v.players].sort((a, b) => b.score - a.score).map(p => <li key={p.id} class={`${p.id === v.you?.id ? 'me' : ''} ${p.connected ? '' : 'off'}`}>{p.name} <b>{plain(p.score)}</b></li>)}</ul>}
+    {me && <button class="plain mine-top" onClick={open}><Animal look={me.look} /><span><b>{me.name || 'Choisis ton pseudo'}</b><small>Mon animal</small></span></button>}
     <span class="end" />
-    {me && (me.name || me.signed) && <button class="plain who" aria-label={`Ton profil, ${me.name}`} onClick={open}><span>{me.name || 'Choisis ton pseudo'}</span><Pen /></button>}
     {me && !me.signed && account.ready && <button class="google" onClick={() => { account.goToGoogle('menu').catch(open); }}><Google /><span>Se connecter<span class="long"> avec Google</span></span></button>}</div>
     {link === 'lost' && <p class="lost" role="alert">Connexion perdue, on te ramène à ta table…</p>}</div>;
 }
 
 function Menu({ open }: { open: (d: Dialog) => void }) {
-  const [code, setCode] = useState('');
+  const [code, setCode] = useState(''), pub = account.ready;
   return <main id="menu">
-    <section class="panel rules"><h2>Comment on joue</h2><ol>
-      <li>Une question arrive, et chacun écrit sa réponse.</li>
-      <li>Si tu as juste, ta lampe reste allumée. Sinon, elle s'éteint et ton verre se vide.</li>
-      <li>Sûr de toi ? Joue un joker : plus les autres ratent, plus il rapporte.</li></ol></section>
-    <section class="panel sign"><h1>Lampo</h1>
-      {account.ready ? <><button class="go" onClick={() => open({ kind: 'public' })}>Entrer au salon public</button><p>Avec des inconnus, dès {MIN_PUBLIC} joueurs</p></>
-        : <><button class="go" onClick={() => open({ kind: 'create' })}>Ouvrir une table</button><p>Une partie privée, de 2 à {MAX_PLAYERS}</p></>}</section>
-    <section class="panel"><h2>Rejoindre une table</h2>
-      <form id="join" onSubmit={e => { e.preventDefault(); open({ kind: 'join', code: code.trim() }); }}>
-        <label for="code">Le code que ton ami t'a donné</label><div><input id="code" value={code} onInput={e => setCode(e.currentTarget.value.toUpperCase())} placeholder="Code" autoComplete="off" autoCapitalize="characters" spellcheck={false} maxLength={8} /><button class="quiet">S'asseoir</button></div></form></section>
-    <nav class="ways">{account.ready && <button onClick={() => open({ kind: 'create' })}><b>Entre amis</b><span>Une table privée, de 2 à {MAX_PLAYERS}</span></button>}
+    <h1>Farm Quiz</h1>
+    <nav class="ways">
+      {pub && <button class="first" onClick={() => open({ kind: 'public' })}><b>Salon public</b><span>Avec des inconnus, dès {MIN_PUBLIC} joueurs</span></button>}
+      <button class={pub ? '' : 'first'} onClick={() => open({ kind: 'create' })}><b>Entre amis</b><span>Une table privée, de 2 à {MAX_PLAYERS}</span></button>
       <button onClick={() => open({ kind: 'solo' })}><b>En solo</b><span>Dix questions, sans adversaire</span></button></nav>
+    <div class="low"><form id="join" onSubmit={e => { e.preventDefault(); open({ kind: 'join', code: code.trim() }); }}>
+      <label class="sr" for="code">Le code de la table que ton ami t'a donné</label><input id="code" value={code} onInput={e => setCode(e.currentTarget.value.toUpperCase())} placeholder="Code de la table" autoComplete="off" autoCapitalize="characters" spellcheck={false} maxLength={8} /><button class="go">Entrer</button></form>
+      <button class="plain" onClick={() => open({ kind: 'rules' })}>Comment on joue</button></div>
   </main>;
 }
 
 function App() {
   const [s, setS] = useState<State>({ link: 'idle', view: null, error: '' }), [dialog, setDialog] = useState<Dialog | null>(null), [note, setNote] = useState(''), [signing, setSigning] = useState(false);
-  const [me, setMe] = useState<Me>(() => ({ name: remember('kwiz.name'), signed: !!account.session() })), edits = useRef(0);
-  const named = (name: string) => { remember('kwiz.name', name); setMe({ name, signed: !!account.session() }); };
-  /** The nickname stays on this device, and on the account for someone signed in. */
-  const rename = (name: string) => { edits.current++; named(name); if (account.session() && name !== me.name) void account.me(name); };
+  const [me, setMe] = useState<Me>(() => ({ name: remember('kwiz.name'), signed: !!account.session(), look: remember('kwiz.look', clean(remember('kwiz.look')) || write(random())) || write(random()) })), edits = useRef(0);
+  const animal = useRef(me.look);
+  const named = (name: string, look = '') => { animal.current = clean(look) || animal.current; remember('kwiz.name', name); remember('kwiz.look', animal.current); setMe({ name, signed: !!account.session(), look: animal.current }); };
+  /** The nickname and the animal stay on this device, and on the account for someone signed in. */
+  const save: Save = (name, look = '') => { const old = animal.current; edits.current++; named(name, look); if (account.session() && (name !== me.name || animal.current !== old)) void account.me(name, animal.current); };
   const signedOut = () => named('');
   useEffect(() => {
     subscribe(x => { if (x.signin) { account.forget(); setMe(m => ({ ...m, signed: false })); } setS(x); });
@@ -425,22 +445,23 @@ function App() {
         setSigning(false);
         if ('error' in r) { setNote(r.error); setDialog({ kind: r.then === 'public' ? 'public' : 'me' }); return; }
         const here = remember('kwiz.name');
-        if (!r.name && here) void account.me(here);  // a new account takes the nickname already used here
-        named(r.name || here);
+        // A new account takes the nickname and the animal already used here.
+        if ((!r.name && here) || !r.look) void account.me(r.name ? '' : here, r.look ? '' : animal.current);
+        named(r.name || here, r.look);
         if (r.then === 'public') setDialog({ kind: 'public' }); else if (!r.name && !here) setDialog({ kind: 'me' });
       });
       return;
     }
     const n = edits.current;
     // The nickname may have changed on another device.
-    if (account.session()) void account.me().then(r => { if (r === 'expired') setMe(m => ({ ...m, signed: false })); else if (r?.name && n === edits.current) named(r.name); });
+    if (account.session()) void account.me().then(r => { if (r === 'expired') setMe(m => ({ ...m, signed: false })); else if (r?.name && n === edits.current) named(r.name, r.look); });
     const code = location.hash.slice(1).replace(/[^a-z0-9]/gi, '').toUpperCase();
     if (code) history.replaceState(null, '', location.pathname);
     if (!comeBack()) { void wake(); if (code) setDialog({ kind: 'join', code }); }
   }, []);
   const v = s.view, back = s.link === 'opening' && !dialog, returning = isReturning(), show = !!(v || dialog || back || signing || s.error);
   useEffect(() => { if (s.signin) { setNote('Ta connexion a expiré. Reconnecte-toi.'); setDialog({ kind: 'public' }); } }, [s.signin]);
-  useEffect(() => { if (v) setDialog(null); }, [!!v]);
+  useEffect(() => { if (v) setDialog(null); }, [!!v, v?.phase === 'lobby']);
   useEffect(() => { onReaction((id, kind) => received(v, id, kind)); }, [v]);
   const card = useRef<HTMLElement>(null);
   useEffect(() => { if (card.current) card.current.scrollTop = 0; }, [v?.phase, v?.round, v?.tie?.n]);
@@ -451,21 +472,23 @@ function App() {
     const known = me.name && (d.kind === 'create' || d.kind === 'solo' || (d.kind === 'public' && me.signed) || (d.kind === 'join' && d.code));
     if (!known) return setDialog(d);
     setDialog(null);
-    toEntry(d, me.name, d.kind === 'join' ? d.code : '');
+    toEntry(d, me.name, me.look, d.kind === 'join' ? d.code : '');
   };
-  const inside = v ? <Card v={v} /> : signing ? <Waiting>Connexion en cours…</Waiting>
-    : dialog?.kind === 'me' ? <Profile me={me} rename={rename} signedOut={signedOut} error={note} setError={setNote} close={close} />
+  const dressing = dialog?.kind === 'me' && (!v || v.phase === 'lobby');
+  const inside = v ? <Card v={v} dress={() => setDialog({ kind: 'me' })} /> : signing ? <Waiting>Connexion en cours…</Waiting>
+    : dialog?.kind === 'rules' ? <Rules close={close} />
     : dialog?.kind === 'public' && !me.signed ? <SignIn error={note || s.error} setError={setNote} close={close} />
-    : dialog ? <Door key={dialog.kind} d={dialog} me={me} rename={rename} busy={s.link === 'opening'} error={note || s.error} close={close} />
-    : s.error ? <><h2>{s.error}</h2><div class="row"><button class="go" onClick={close}>Retour au menu</button></div></> : back ? <><Waiting>{returning ? 'On retrouve ta table…' : 'Le bar ouvre…'}</Waiting>{!returning && <button class="quiet" onClick={close}>Retour</button>}</> : null;
-  return <div id="room" class={`${show ? 'game' : 'home'} ${v ? `at-${v.phase}` : ''} ${v && v.players.length > 4 ? 'many' : ''} ${v?.finale && v.phase !== 'final' ? 'last' : ''}`}>
-    <div class="far" aria-hidden="true"><div class="wall" data-depth="6" /><div class="shelves" data-depth="14" /></div>
-    <Lamps v={v} />
+    : dialog ? <Door key={dialog.kind} d={dialog} me={me} save={save} busy={s.link === 'opening'} error={note || s.error} close={close} />
+    : s.error ? <><h2>{s.error}</h2><div class="row"><button class="go" onClick={close}>Retour au menu</button></div></> : back ? <><Waiting>{returning ? 'On retrouve ta table…' : 'La ferme ouvre…'}</Waiting>{!returning && <button class="quiet" onClick={close}>Retour</button>}</> : null;
+  return <div id="room" class={`${show ? 'game' : 'home'} ${dressing ? 'dressing' : ''} ${v ? `at-${v.phase}` : ''} ${v && v.players.length > 4 ? 'many' : ''} ${v?.finale && v.phase !== 'final' ? 'last' : ''}`}>
+    <div class="sky" aria-hidden="true" data-depth="6" />
+    <div class="field" aria-hidden="true" data-depth="20"><div class="herd" /><div class="grass" /></div>
+    <div class="dusk" aria-hidden="true" />
     <canvas id="air" aria-hidden="true" />
     <Top v={v} link={s.link} me={show ? null : me} open={() => { setNote(''); setDialog({ kind: 'me' }); }} />
-    {show ? <section id="card" class="panel" ref={card} aria-label="Table de jeu">{inside}</section> : <Menu open={open} />}
-    <div id="counter" data-depth="22">{v && <Seats v={v} />}{!show && <div class="deco" aria-hidden="true"><img class="tap" src="/img/tap.webp" alt="" /><img class="cup" src="/img/cup.webp" alt="" /><img class="g1" src="/img/glass1.webp" alt="" /><img class="g0" src="/img/glass0.webp" alt="" /></div>}</div>
-    <div class="near" aria-hidden="true" data-depth="70"><img src="/img/candle.webp" alt="" /></div>
+    {dressing ? (v ? <Dress v={v} me={me} save={save} close={() => setDialog(null)} /> : <Profile me={me} save={save} signedOut={signedOut} error={note} setError={setNote} close={close} />)
+      : show ? <section id="card" class="panel" ref={card} aria-label="Table de jeu">{inside}</section> : <Menu open={open} />}
+    {v && !dressing && <div id="players"><Seats v={v} /></div>}
   </div>;
 }
 

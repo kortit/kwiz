@@ -2,6 +2,7 @@
 import { createHash, randomBytes, randomInt } from 'node:crypto';
 import type { WebSocket } from 'ws';
 import { apply, BLIP, canReact, GRACE, HOST_AWAY, MAX_PLAYERS, newRoom, REACT_EVERY, REACTIONS, SEAT_HELD, view, type Event, type Reaction, type Room } from '../../packages/rules/game.ts';
+import { spare } from '../../packages/rules/look.ts';
 import { pickEstimate } from './estimates.ts';
 import type { Store } from './store.ts';
 
@@ -37,6 +38,8 @@ export class Hub {
         if (!room.due) Object.assign(room, { laps: 1, lap: 1, due: [], finale: false, picks: {}, options: { ...room.options, laps: 0 } });
         // Saved before ties were broken by a question.
         if (!room.winners) Object.assign(room, { tie: null, estimate: null, winners: [] });
+        // Saved before players had an animal.
+        room.players.forEach((x, i) => { x.look ||= spare(i); });
         // The server restarted or the room was forgotten: nobody is connected yet.
         for (const x of room.players) { x.connected = false; x.offAt = Date.now(); }
         // Rooms saved by an earlier version may be in a phase that no longer exists.
@@ -55,22 +58,22 @@ export class Hub {
     return code;
   }
 
-  create(ws: WebSocket, name: string, solo: boolean): Seat | string {
+  create(ws: WebSocket, name: string, solo: boolean, look = ''): Seat | string {
     if (this.rooms.size >= MAX_ROOMS) return 'full';
-    const seat = this.sit(ws, this.open(newRoom(this.code(), solo)), name);
+    const seat = this.sit(ws, this.open(newRoom(this.code(), solo)), name, look);
     if (solo) this.do(seat.live, { t: 'start', id: seat.id });
     return seat;
   }
 
-  async join(ws: WebSocket, code: string, name: string): Promise<Seat | string> {
+  async join(ws: WebSocket, code: string, name: string, look = ''): Promise<Seat | string> {
     const live = await this.find(code);
     if (!live || live.room.solo || live.room.public) return 'unknown';
     if (live.room.players.filter(p => !p.left).length >= MAX_PLAYERS) return 'full';
-    return this.sit(ws, live, name);
+    return this.sit(ws, live, name, look);
   }
 
   /** The public queue: the oldest table still filling up, or a new one. An account holds one seat at a time. */
-  queue(ws: WebSocket, account: string, name: string, prefer?: Live): Seat | string {
+  queue(ws: WebSocket, account: string, name: string, look = '', prefer?: Live): Seat | string {
     const all = [...this.rooms.values()].filter(l => l.room.public);
     for (const live of all) {
       const p = live.room.phase !== 'final' && live.room.players.find(x => x.account === account && !x.left);
@@ -87,7 +90,7 @@ export class Hub {
       if (this.rooms.size >= MAX_ROOMS) return 'full';
       live = this.open(newRoom(this.code(), false, true));
     }
-    return this.sit(ws, live, name, account);
+    return this.sit(ws, live, name, look, account);
   }
 
   /** After a public game, whoever wants to go on meets at the same next table. */
@@ -95,16 +98,16 @@ export class Hub {
     const { live, id } = seat, p = live.room.players.find(x => x.id === id);
     if (live.room.phase !== 'final' || !p?.account) return null;
     this.leave(seat);
-    const next = this.queue(ws, p.account, p.name, live.next);
+    const next = this.queue(ws, p.account, p.name, p.look, live.next);
     if (typeof next !== 'string') live.next = next.live;
     return next;
   }
 
-  private sit(ws: WebSocket, live: Live, name: string, account?: string): Seat {
+  private sit(ws: WebSocket, live: Live, name: string, look: string, account?: string): Seat {
     const token = randomBytes(24).toString('base64url'), id = randomBytes(6).toString('base64url');
     live.sockets.set(id, ws);
     send(ws, { t: 'seat', code: live.room.code, token });
-    this.do(live, { t: 'join', id, name, key: hash(token), account });
+    this.do(live, { t: 'join', id, name, look, key: hash(token), account });
     return { live, id };
   }
 
@@ -186,7 +189,7 @@ export class Hub {
 
   /** Saves when the phase or the seats change, not on every keystroke. */
   private save(live: Live, force = false) {
-    const r = live.room, mark = [r.phase, r.round, r.hostId, r.ballots.length, ...r.players.map(p => p.id + p.left)].join();
+    const r = live.room, mark = [r.phase, r.round, r.hostId, r.ballots.length, ...r.players.map(p => p.id + p.left + p.look)].join();
     if (mark === live.saved && !force) return live.saving;
     live.saved = mark;
     return live.saving = live.saving.then(() => this.store.saveRoom(r)).catch(e => console.error('save', e.message));

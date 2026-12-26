@@ -1,9 +1,9 @@
-/** Big moments: a right answer, a wrong one, a joker landing on the table. Decoration only, the card says it in words. */
+/** Big moments: a right answer, a wrong one, a joker landing on the table. A wrong one splashes mud. Decoration only, the card says it in words. */
 export type Moment = 'good' | 'bad' | 'joker';
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const canvas = document.getElementById('fx') as HTMLCanvasElement, flash = document.getElementById('flash')!;
 const pen = canvas.getContext('2d')!;
-const COLOURS = { good: ['#e0b562', '#ffe2a8', '#f3e9d2', '#b8893f'], joker: ['#e0b562', '#ffe2a8', '#f3e9d2'] };
+const COLOURS = { good: ['#d9a441', '#fff6e0', '#4f7a3f', '#a33a28'], bad: ['#4a3120', '#5d4029', '#3b2718'], joker: ['#d9a441', '#fff6e0', '#2c6a3a'] };
 
 interface Bit { x: number; y: number; vx: number; vy: number; size: number; turn: number; spin: number; life: number; colour: string; round: boolean }
 let bits: Bit[] = [], raf = 0, last = 0;
@@ -38,16 +38,16 @@ export function play(what: Moment, from: Element | null, strong = false) {
   const card = document.getElementById('card');
   if (what === 'bad') card?.animate({ translate: ['0', '-7px', '6px', '-4px', '2px', '0'] }, { duration: 520, easing: 'ease-out' });
   if (what === 'joker') card?.animate({ translate: ['0', '0 10px', '0 -4px', '0'] }, { duration: 380, delay: 230, easing: 'ease-out' });
-  const b = from?.getBoundingClientRect(), n = what === 'bad' ? 0 : (what === 'good' ? 46 : 26) * (strong ? 2 : 1);
+  const b = from?.getBoundingClientRect(), n = { good: 46, bad: 30, joker: 26 }[what] * (strong ? 2 : 1);
   if (!b || !n) return;
-  const d = Math.min(2, devicePixelRatio), colours = COLOURS[what === 'good' ? 'good' : 'joker'];
+  const d = Math.min(2, devicePixelRatio), colours = COLOURS[what];
   canvas.width = innerWidth * d; canvas.height = innerHeight * d;
   for (let i = 0; i < n; i++) {
     const a = -Math.PI * (.08 + .84 * Math.random()), v = (what === 'good' ? 500 : 300) + Math.random() * 700;
     bits.push({
-      x: b.left + b.width * (.2 + .6 * Math.random()), y: b.top + b.height / 2, vx: Math.cos(a) * v, vy: Math.sin(a) * v,
+      x: b.left + b.width * (.2 + .6 * Math.random()), y: b.top + b.height * (what === 'bad' ? .85 : .5), vx: Math.cos(a) * v, vy: Math.sin(a) * v,
       size: 7 + Math.random() * 9, turn: Math.random() * 6, spin: (Math.random() - .5) * 14, life: 1.4 + Math.random() * 1.2,
-      colour: colours[i % colours.length], round: what === 'joker' || i % 5 === 0,
+      colour: colours[i % colours.length], round: what !== 'good' || i % 5 === 0,
     });
   }
   if (!raf) { last = performance.now(); raf = requestAnimationFrame(frame); }
