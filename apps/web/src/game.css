@@ -78,7 +78,8 @@ input,select{accent-color:var(--ink)}
 .mine-top{display:flex;align-items:center;gap:6px;padding:4px 20px 4px 6px;text-align:left}
 .mine-top .animal{--size:66px;margin:-8px 0 -4px}
 .mine-top .puddle{display:none}
-.mine-top b{display:block;font:400 20px/1.15 var(--display)}
+.mine-top{flex:0 1 auto}
+.mine-top b{display:block;overflow:hidden;text-overflow:ellipsis;font:400 20px/1.15 var(--display)}
 .mine-top small{display:block;font-size:15px;font-weight:500}
 .mine-top>span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .scores{display:none;gap:6px;margin:0;padding:0;list-style:none;overflow-x:auto;scrollbar-width:none}
@@ -338,6 +339,7 @@ em{font-style:normal;font-weight:600;font-variant-numeric:tabular-nums}
   #join{width:100%}
   .mine-top{padding-right:14px}
   .mine-top .animal{--size:54px}
+  .mine-top b{font-size:18px}
   #card{top:66px;max-height:calc(100dvh - 78px - var(--ground) - var(--size)*.7);padding:16px 18px}
   .plate{min-width:0;padding:6px 8px 7px}
   .who{font-size:15px}

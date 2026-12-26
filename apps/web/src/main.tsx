@@ -408,7 +408,7 @@ function Top({ v, link, me, open }: { v: View | null; link: State['link']; me: M
   return <div id="top"><div class="bar">
     {v && <button class="plain" onClick={() => (sure || !playing ? leave() : setSure(true))}>{sure ? 'Vraiment ?' : 'Quitter'}</button>}
     {playing && <ul class="scores" aria-label="Scores">{[...v.players].sort((a, b) => b.score - a.score).map(p => <li key={p.id} class={`${p.id === v.you?.id ? 'me' : ''} ${p.connected ? '' : 'off'}`}>{p.name} <b>{plain(p.score)}</b></li>)}</ul>}
-    {me && <button class="plain mine-top" onClick={open}><Animal look={me.look} /><span><b>{me.name || 'Choisis ton pseudo'}</b><small>Mon animal</small></span></button>}
+    {me && <button class="plain mine-top" onClick={open}><Animal look={me.look} /><span><b>{me.name || 'Pseudo'}</b><small>Mon animal</small></span></button>}
     <span class="end" />
     {me && !me.signed && account.ready && <button class="google" onClick={() => { account.goToGoogle('menu').catch(open); }}><Google /><span>Se connecter<span class="long"> avec Google</span></span></button>}</div>
     {link === 'lost' && <p class="lost" role="alert">Connexion perdue, on te ramène à ta table…</p>}</div>;
