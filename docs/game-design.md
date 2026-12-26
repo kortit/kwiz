@@ -146,6 +146,7 @@ These are modular and can each be turned on or off per room. The proposal is to 
 |---|---|---|
 | **Le choix de la manche** (*theme draft* and *difficulty pick*) | Each round, the *maître de manche*, a role each player holds once per lap (§3b), makes **one choice among 9**: 3 themes drawn at random, each in **Facile / Moyen / Difficile**. One 15 s timer covers it. If it runs out, or 3 s after an absent round master's turn starts, one of the 9 is picked at random. It's always on in public games. Points follow the question's own difficulty (§4). | Gives agency and creates tactical play (pick a theme your rivals are weak in, or push a hard question on one you master), without slowing the game down. |
 | **Le joker** | Played **while the question is open**, even after locking in an answer. If you are right, it pays by the **share of opponents who fail**: +2 for at least half, +4 for three quarters, +6 for all. Against a single opponent it pays +2. If you are wrong you only lose the joker. Two per player per game, and the others only find out at the reveal. | Rewards knowing what the others don't, and spotting it. |
+| **Les réactions** | Whoever is **waiting for the others** can send *Santé !*, *Ha ha !*, *Hmm…* or *Alors ?* It rises from their glass on everyone else's screen. Nothing is scored or saved, and someone still answering can't send any. At most one every 0.7 s. | Gives something to do while waiting, and adds life to the table. |
 
 The setup phase (§3, step 0) is therefore: round master sees 3 themes × 3 difficulties → picks one → everyone
 sees "*Cinéma, difficile, 4 points*" with the question.
@@ -156,7 +157,6 @@ sees "*Cinéma, difficile, 4 points*" with the question.
 - **Duel**: the two players with the closest scores get a head-to-head question in the final round.
 - **Daily challenge** (*Tournée du jour*): 10 identical questions for everyone, played solo and async, with a daily leaderboard.
   It's cheap to run and good for retention.
-- **Reactions/emotes** during reveal, which matter for the social feel.
 
 ## 8. Question selection
 
@@ -224,6 +224,7 @@ The first look, a daytime bistro with customers, stays in `art/bistrot` and `pro
 | 2026-12-24 | Crowd bet | Dropped: too close to the joker |
 | 2026-12-24 | Round choice | Theme and difficulty merged into one choice among 9, on a single 15 s timer |
 | 2026-12-24 | Jokers | Hidden from the other players until the reveal |
+| 2026-12-24 | Reactions | Four of them, for players who are waiting |
 
 Chosen by Claude to get the first version online, easy to change:
 

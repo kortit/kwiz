@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { apply, jokerBonus, lapsFor, MAX_PLAYERS, newRoom, pointsFor, ranking, toNumber, view, type Event, type Question, type Room } from './game.ts';
+import { apply, canReact, jokerBonus, lapsFor, MAX_PLAYERS, newRoom, pointsFor, ranking, toNumber, view, type Event, type Question, type Room } from './game.ts';
 import rows from '../../apps/server/estimates.json';
 import { match, normalize } from './match.ts';
 import { THEMES, themesOf } from './themes.ts';
@@ -108,6 +108,17 @@ test('a joker is played during the question, even after locking in, hidden from 
   expect(t.lock('b', 'x').do({ t: 'joker', id: 'b' }).room.entries.b.joker).toBe(false);
   expect(t.gain('a')).toBe(5);
   expect(seen('b')).toEqual([true, false]);
+});
+
+test('reactions are for those who wait, never alone', () => {
+  const t = start('a', 'b').ask().do({ t: 'join', id: 'z', name: 'z', key: 'k' }), can = () => ['a', 'b', 'z', 'x'].map(id => canReact(t.room, id));
+  expect(can()).toEqual([false, false, true, false]);
+  t.lock('a', 'x');
+  expect(can()).toEqual([true, false, true, false]);
+  t.room.phase = 'guess';
+  expect(can()).toEqual([true, false, true, false]);
+  expect(canReact(new Table(['a'], true).do({ t: 'start', id: 'a' }).room, 'a')).toBe(false);
+  expect(canReact(new Table(['a', 'b']).room, 'a')).toBe(false);
 });
 
 test('a joker stays hidden during the vote', () => {

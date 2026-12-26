@@ -50,7 +50,7 @@ export function Lamps({ v }: { v: View | null }) {
 export function Seats({ v }: { v: View }) {
   return <ul class="seats" aria-label="Joueurs" style={{ '--n': v.players.length }}>{v.players.map((p, i) => {
     const s = says(v, p, i), full = lit(v, p, i), g = `/img/glass${glass(p.id)}`;
-    return <li key={p.id} class={`seat ${p.id === v.you?.id ? 'me' : ''} ${full ? '' : 'out'}`}>
+    return <li key={p.id} data-player={p.id} class={`seat ${p.id === v.you?.id ? 'me' : ''} ${full ? '' : 'out'}`}>
       <span class="glass" aria-hidden="true"><img src={`${g}-empty.webp`} alt="" /><img class={full ? 'full' : 'full gone'} src={`${g}.webp`} alt="" /></span>
       <span class="plate"><span class="who">{(p.joker || p.answer?.joker) && <Joker />}<span>{p.name}</span></span>
         <span class={`line ${s.cls ?? ''}`} style={{ '--n': typeof s.line === 'string' ? s.line.length : 1 }}>{s.line}</span>

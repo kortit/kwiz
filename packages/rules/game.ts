@@ -59,6 +59,11 @@ export function jokerBonus(failed: number, opponents: number) {
   if (opponents === 1) return JOKER_MIN;  // a single failure is not a feat
   return failed === opponents ? JOKER_MAX : failed * 4 >= opponents * 3 ? 4 : JOKER_MIN;
 }
+/** Small reactions to send while waiting for the others. */
+export const REACTIONS = ['sante', 'rire', 'hmm', 'vite'] as const;
+export type Reaction = (typeof REACTIONS)[number];
+/** One reaction at most in this many ms, per player. */
+export const REACT_EVERY = 700;
 export const BANDS: Band[] = ['facile', 'moyen', 'difficile'];
 export const bandOf = (d: number): Band => (d < 55 ? 'facile' : d < 85 ? 'moyen' : 'difficile');
 export const pointsFor = (d: number) => 1 + Math.floor(d / 25);
@@ -481,6 +486,13 @@ const canContest = (r: Room, p: Player) => {
   const e = r.entries[p.id];
   return r.phase === 'reveal' && !r.solo && r.options.mode !== 'auto' && e?.verdict === 'wrong' && !e.voted && p.contests < MAX_CONTESTS;
 };
+
+/** Reactions are for people who wait: someone still answering has better things to do. They change nothing in the game. */
+export function canReact(r: Room, id: string): boolean {
+  if (r.solo || !find(r, id)) return false;
+  if (r.phase === 'question' || r.phase === 'guess') return r.entries[id]?.locked ?? true;
+  return r.phase === 'choice' || r.phase === 'vote' || r.phase === 'reveal' || r.phase === 'closest';
+}
 
 /** Best first. Players who joined late come after, unranked. */
 export const ranking = (r: Room) => r.players.filter(p => !p.left || p.score !== 0)

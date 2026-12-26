@@ -5,11 +5,11 @@ import './game.css';
 import { render, type ComponentChildren } from 'preact';
 import { createPortal } from 'preact/compat';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { BANDS, JOKER_MAX, JOKER_MIN, lapsFor, MAX_LAPS, MAX_PLAYERS, MAX_TEXT, MAX_TIES, MIN_PUBLIC, toNumber, type Mode, type View } from '../../../packages/rules/game.ts';
+import { BANDS, JOKER_MAX, JOKER_MIN, lapsFor, MAX_LAPS, MAX_PLAYERS, MAX_TEXT, MAX_TIES, MIN_PUBLIC, REACT_EVERY, REACTIONS, toNumber, type Mode, type Reaction, type View } from '../../../packages/rules/game.ts';
 import { THEMES } from '../../../packages/rules/themes.ts';
 import * as account from './account.ts';
-import { act, clearError, comeBack, enter, leave, returning as isReturning, serverNow, subscribe, wake, type State } from './net.ts';
-import { Bell, Cross, Google, Joker as JokerIcon, Nothing, Pen, Tick } from './icons.tsx';
+import { act, clearError, comeBack, enter, leave, onReaction, returning as isReturning, serverNow, subscribe, wake, type State } from './net.ts';
+import { Bell, Cross, Google, Joker as JokerIcon, Nothing, Pen, REACTION_ICONS, Tick } from './icons.tsx';
 import * as fx from './fx.ts';
 import * as depth from './depth.ts';
 import { Lamps, num, place, Seats } from './room.tsx';
@@ -28,6 +28,57 @@ const wide = matchMedia('(min-width: 900px) and (min-height: 600px)');
 const remember = (k: string, v?: string) => { try { if (v !== undefined) localStorage.setItem(k, v); return localStorage.getItem(k) ?? ''; } catch { return ''; } };
 
 type Dialog = { kind: 'create' } | { kind: 'solo' } | { kind: 'public' } | { kind: 'join'; code: string } | { kind: 'me' };
+
+/* ------------------------------------------------ reactions */
+const REACTION_NAMES: Record<Reaction, string> = { sante: 'Santé\u00a0!', rire: 'Ha ha\u00a0!', hmm: 'Hmm…', vite: 'Alors\u00a0?' };
+/** A reaction flies up from a point of the screen. */
+function float(kind: Reaction, x: number, y: number, who = '') {
+  const all = $('floats'), el = document.createElement('div'), Icon = REACTION_ICONS[kind];
+  if (!Icon || all.childElementCount >= 30) return;
+  el.style.cssText = `left:${x}px;top:${y}px;--lean:${Math.round(Math.random() * 60 - 30)}px`;
+  render(<><Icon />{who && <b>{who}</b>}</>, el);
+  all.append(el);
+  setTimeout(() => { render(null, el); el.remove(); }, 2200);
+}
+/** From the sender's glass. A small screen with no counter shows it over the panel instead, with their name. */
+function received(v: View | null, id: string, kind: Reaction) {
+  const p = v?.players.find(x => x.id === id);
+  if (!p) return;
+  const b = document.querySelector(`[data-player="${CSS.escape(id)}"] .glass`)?.getBoundingClientRect();
+  if (b?.width) float(kind, b.left + b.width / 2, b.top + b.height * .6);
+  else float(kind, innerWidth * (.2 + .6 * Math.random()), innerHeight * .5, p.name);
+}
+let sent = 0;
+/** Something to do while the others finish. */
+function React({ v }: { v: View }) {
+  if (v.solo || !v.you) return null;
+  const send = (kind: Reaction, from: Element) => {
+    if (Date.now() - sent < REACT_EVERY) return;
+    sent = Date.now();
+    const b = from.getBoundingClientRect();
+    float(kind, b.left + b.width / 2, b.top);
+    act({ t: 'react', kind });
+  };
+  return <div class="reacts" role="group" aria-label="Réagir en attendant">{REACTIONS.map(k => { const Icon = REACTION_ICONS[k];
+    return <button type="button" onClick={e => send(k, e.currentTarget)}><Icon />{REACTION_NAMES[k]}</button>; })}</div>;
+}
+
+/** The space bar moves on, like the main button of the panel. */
+function useSpace(on: boolean) {
+  const shown = useRef(Date.now());
+  useEffect(() => {
+    if (!on) return;
+    const key = (e: KeyboardEvent) => {
+      // A focused button already answers to the space bar.
+      if (e.code !== 'Space' || (e.target as Element).closest('button,input,select,summary')) return;
+      e.preventDefault();
+      // Someone still typing when time ran out must not skip what comes next.
+      if (!e.repeat && Date.now() - shown.current > 1000) act({ t: 'ready' });
+    };
+    addEventListener('keydown', key);
+    return () => removeEventListener('keydown', key);
+  }, [on]);
+}
 
 /* ------------------------------------------------ small parts */
 function Clock({ v, bar }: { v: View; bar?: number }) {
@@ -155,6 +206,7 @@ function LastRound({ v }: { v: View }) {
   return <><Head v={v} bar={15}>La dernière tournée</Head>
     <h2>{you.watching ? 'La table vote pour le thème' : 'Vote pour le thème'}</h2>
     <div class="picks poll">{v.offered.map((t, i) => <button disabled={you.watching} aria-pressed={you.pick === t} onClick={() => act({ t: 'theme', theme: t })}>{THEMES[t].name}<small>{v.tally[i]} voix</small></button>)}</div>
+    {(you.pick || you.watching) && <React v={v} />}
     <p class="ribbon"><Bell /><b>Points doublés</b><span>Question moyenne. Le bonus du joker ne double pas.</span></p>
     {ringing && createPortal(<div class="slam" aria-hidden="true"><div class="jcard bell" ref={card}><i /><Bell /><b>Dernière tournée{'\u00a0'}!</b></div></div>, document.body)}</>;
 }
@@ -166,7 +218,7 @@ function Choice({ v }: { v: View }) {
     {mine ? <><h2>Choisis le thème et la difficulté</h2>
       <div class="picks">{v.offered.map(t => <div role="group" aria-labelledby={`pick-${t}`}><h3 id={`pick-${t}`}>{THEMES[t].name}</h3>
         {BANDS.map(b => <button onClick={() => act({ t: 'choose', theme: t, band: b })}>{BAND[b]}<small>{WORTH[b]}</small></button>)}</div>)}</div></>
-      : <><Waiting>{who} choisit le thème et la difficulté.</Waiting><p class="offers">{v.offered.map(t => <span>{THEMES[t].name}</span>)}</p></>}</>;
+      : <><Waiting>{who} choisit le thème et la difficulté.</Waiting><p class="offers">{v.offered.map(t => <span>{THEMES[t].name}</span>)}</p><React v={v} /></>}</>;
 }
 
 const About = ({ v }: { v: View }) => <><span class="long">{v.finale ? 'La dernière tournée' : `Manche ${v.round} sur ${v.total}`}, </span>{THEMES[v.theme]?.name}, {BAND[v.band].toLowerCase()}, {pts(v.question!.points)}{v.finale && ' (doublés)'}</>;
@@ -203,7 +255,7 @@ function Ask({ v }: { v: View }) {
   return <><Head v={v} bar={v.options.seconds}><About v={v} /></Head>
     <h2>{tidy(v.question!.text)}</h2>
     {you.watching ? <Waiting>Tu joues à partir de la prochaine manche.</Waiting> : you.locked
-      ? <><p class="mine">{you.text || 'Pas de réponse'}</p>{wait.length > 0 && <Waiting>On attend {wait.length > 3 ? `${wait.length} joueurs` : wait.join(', ')}.</Waiting>}</>
+      ? <><p class="mine">{you.text || 'Pas de réponse'}</p>{wait.length > 0 && <Waiting>On attend {wait.length > 3 ? `${wait.length} joueurs` : wait.join(', ')}.</Waiting>}{wait.length > 0 && <React v={v} />}</>
       : <form onSubmit={lock}>
         <div class="reply"><label class="sr" for="rep">Ta réponse</label>
           <input id="rep" ref={box} value={text} onInput={e => type(e.currentTarget.value)} placeholder="Écris ta réponse" maxLength={MAX_TEXT} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellcheck={false} enterkeyhint="send" />
@@ -218,13 +270,15 @@ function Vote({ v }: { v: View }) {
     {v.ballots.map(b => <div class="ballot"><q>{b.text}</q>
       {b.canVote ? <div class="row"><button class={b.vote === true ? 'go' : 'quiet'} aria-pressed={b.vote === true} onClick={() => act({ t: 'vote', ballot: b.i, yes: true })}>On accepte</button>
         <button class={b.vote === false ? 'go' : 'quiet'} aria-pressed={b.vote === false} onClick={() => act({ t: 'vote', ballot: b.i, yes: false })}>On refuse</button></div>
-        : <span class="hint">{b.mine ? 'Ta réponse : les autres décident.' : "L'hôte décide."}</span>}</div>)}</>;
+        : <span class="hint">{b.mine ? 'Ta réponse : les autres décident.' : "L'hôte décide."}</span>}</div>)}
+    {!v.ballots.some(b => b.canVote && b.vote === null) && <React v={v} />}</>;
 }
 
 function Reveal({ v }: { v: View }) {
   const me = v.players.find(p => p.id === v.you?.id), a = me?.answer, ready = v.ready.includes(v.you?.id ?? ''), [reported, setReported] = useState(false), banner = useRef<HTMLDivElement>(null);
   const how = a?.verdict === 'ok' ? 'good' : a?.verdict === 'wrong' ? 'bad' : 'none';
   useEffect(() => { if (a && how !== 'none') fx.play(how, banner.current, a.bonus > 0 || a.rare); }, []);
+  useSpace(!v.you?.watching && !ready);
   const title = how === 'good' ? (a!.bonus ? 'Joker gagnant\u00a0!' : a!.rare ? 'Trouvaille\u00a0!' : 'Bien vu\u00a0!') : a?.verdict === 'none' ? 'Pas de réponse' : 'Raté\u00a0!';
   const more = how !== 'good' ? (a?.joker ? 'Le joker est perdu.' : '')
     : [v.finale && 'Points doublés.', a!.rare && 'Personne d\'autre ne l\'avait.', a!.bonus > 0 && `Bonus du joker : +${a!.bonus}.`, a!.joker && !a!.bonus && 'Trop peu de joueurs ont raté : pas de bonus.'].filter(Boolean).join(' ');
@@ -238,8 +292,9 @@ function Reveal({ v }: { v: View }) {
     {a?.verdict === 'wrong' && <p class="yours">Tu avais écrit « <s>{a.text}</s> ».</p>}
     {others.length > 0 && <ul class="answers">{others.map(p => { const o = p.answer!, right = o.verdict === 'ok'; return <li class={right ? 'right' : ''}>{right ? <Tick /> : o.verdict === 'none' ? <Nothing /> : <Cross />}<b>{p.name}</b>
       <span class={right ? '' : o.text ? 'miss' : 'hint'}>{o.text || 'rien'}</span><em class={o.gain > 0 ? 'up' : o.gain < 0 ? 'down' : ''}>{o.joker && <JokerIcon />}{signed(o.gain)}</em></li>; })}</ul>}
+    {ready && <React v={v} />}
     <div class="row">
-      {!v.you?.watching && <button class="go" disabled={ready} onClick={() => act({ t: 'ready' })}>{ready ? 'On attend les autres' : v.round === v.total ? (tied ? 'Départager les premiers' : 'Voir le classement') : !v.solo && v.round === v.total - 1 ? 'La dernière tournée' : 'Manche suivante'}</button>}
+      {!v.you?.watching && <button class="go" disabled={ready} aria-keyshortcuts="Space" onClick={() => act({ t: 'ready' })}>{ready ? 'On attend les autres' : v.round === v.total ? (tied ? 'Départager les premiers' : 'Voir le classement') : !v.solo && v.round === v.total - 1 ? 'La dernière tournée' : 'Manche suivante'}</button>}
       {v.you?.canContest && <button class="quiet" onClick={() => act({ t: 'contest' })}>Contester</button>}
       {v.you?.contested && <span class="hint">On vote juste après.</span>}
       <button class="link" disabled={reported} onClick={() => { act({ t: 'report' }); setReported(true); }}>{reported ? 'Merci, c\'est noté' : 'Signaler la question'}</button>
@@ -267,7 +322,7 @@ function Guess({ v }: { v: View }) {
   return <><Head v={v} bar={30}>Le plus proche gagne</Head>
     <h2>{tidy(q.text)}</h2>
     {you.watching ? <Waiting>Tu regardes cette question.</Waiting> : you.locked
-      ? <><p class="mine">{mine === null ? 'Pas de réponse' : `${num(mine)} ${q.unit}`}</p>{wait.length > 0 && <Waiting>On attend {wait.length > 3 ? `${wait.length} joueurs` : list(wait)}.</Waiting>}</>
+      ? <><p class="mine">{mine === null ? 'Pas de réponse' : `${num(mine)} ${q.unit}`}</p>{wait.length > 0 && <Waiting>On attend {wait.length > 3 ? `${wait.length} joueurs` : list(wait)}.</Waiting>}{wait.length > 0 && <React v={v} />}</>
       : <form onSubmit={lock}><div class="reply"><label class="sr" for="rep">Ta réponse, un nombre{q.unit && `, en ${q.unit}`}</label>
         <input id="rep" ref={box} value={text} onInput={e => type(e.currentTarget.value)} placeholder="Un nombre" inputMode="decimal" maxLength={18} autoComplete="off" enterkeyhint="send" />
         <button class="go" disabled={n === null}>Valider</button></div>
@@ -281,6 +336,7 @@ function Closest({ v }: { v: View }) {
   const all = v.players.filter(p => !p.watching).map(p => ({ p, off: p.guess === null ? Infinity : Math.abs(p.guess - truth), in: t.pids.includes(p.id), best: t.closest.includes(p.id) && p.guess !== null })).sort((a, b) => a.off - b.off);
   const given = all.filter(x => x.off < Infinity), far = Math.max(...given.map(x => x.off), 0), won = t.closest.length === 1 ? v.players.find(p => p.id === t.closest[0]) : undefined;
   useEffect(() => { const w = setTimeout(() => { if (won?.id === me) fx.play('good', line.current, true); }, 1300); return () => clearTimeout(w); }, []);
+  useSpace(!v.you?.watching && !ready);
   // The square root spreads out the close ones, which one wild guess would otherwise crush together.
   const lanes: number[] = [], spots = [...given].map(x => ({ ...x, at: 50 + (far ? 44 * Math.sign(x.p.guess! - truth) * Math.sqrt(x.off / far) : 0) })).sort((a, b) => a.at - b.at)
     .map(x => { let k = lanes.findIndex(end => x.at - end > (wide.matches ? 5 : 11)); if (k < 0) k = lanes.length; lanes[k] = x.at; return { ...x, lane: k }; });
@@ -294,7 +350,8 @@ function Closest({ v }: { v: View }) {
     <div role="status"><h2 class="outcome">{title}</h2></div>
     <ul class="answers">{all.map(({ p, off, best, in: tied }) => <li class={best ? 'right' : tied ? '' : 'hint'}>{best ? <Tick /> : <Nothing />}<b>{p.id === me ? 'Toi' : p.name}</b>
       <span class={p.guess === null ? 'hint' : ''}>{p.guess === null ? 'rien' : num(p.guess)}{!tied && <small> pour le plaisir</small>}</span><em>{off === Infinity ? '' : off ? `à ${num(off)}` : 'pile !'}</em></li>)}</ul>
-    {!v.you?.watching && <button class="go wide" disabled={ready} onClick={() => act({ t: 'ready' })}>{ready ? 'On attend les autres' : t.closest.length > 1 && t.n < MAX_TIES ? 'Question suivante' : 'Voir le classement'}</button>}</>;
+    {ready && <React v={v} />}
+    {!v.you?.watching && <button class="go wide" disabled={ready} aria-keyshortcuts="Space" onClick={() => act({ t: 'ready' })}>{ready ? 'On attend les autres' : t.closest.length > 1 && t.n < MAX_TIES ? 'Question suivante' : 'Voir le classement'}</button>}</>;
 }
 
 function Final({ v }: { v: View }) {
@@ -384,6 +441,7 @@ function App() {
   const v = s.view, back = s.link === 'opening' && !dialog, returning = isReturning(), show = !!(v || dialog || back || signing || s.error);
   useEffect(() => { if (s.signin) { setNote('Ta connexion a expiré. Reconnecte-toi.'); setDialog({ kind: 'public' }); } }, [s.signin]);
   useEffect(() => { if (v) setDialog(null); }, [!!v]);
+  useEffect(() => { onReaction((id, kind) => received(v, id, kind)); }, [v]);
   const card = useRef<HTMLElement>(null);
   useEffect(() => { if (card.current) card.current.scrollTop = 0; }, [v?.phase, v?.round, v?.tie?.n]);
   const close = () => { setDialog(null); setNote(''); if (s.link !== 'idle') leave(); clearError(); };
