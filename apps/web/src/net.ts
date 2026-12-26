@@ -1,24 +1,26 @@
 /** The connection to the game server: waking it, staying connected, and coming back after a drop. */
-import type { Options, View } from '../../../packages/rules/game.ts';
+import type { Band, Options, Reaction, View } from '../../../packages/rules/game.ts';
 
 export const BASE: string = import.meta.env.VITE_SERVER ?? 'http://localhost:8080';
 export type Link = 'idle' | 'opening' | 'open' | 'lost';
 export interface State { link: Link; view: View | null; error: string; signin?: boolean }
-type First = { t: 'create'; name: string; solo: boolean } | { t: 'join'; code: string; name: string } | { t: 'queue'; token: string; name: string } | { t: 'resume'; code: string; token: string };
-type Act = { t: 'start' | 'ready' | 'contest' | 'back' | 'again' | 'report' | 'joker' } | { t: 'configure'; options: Partial<Options> } | { t: 'theme'; theme: string }
-  | { t: 'band'; band: string } | { t: 'draft'; text: string } | { t: 'lock'; text: string } | { t: 'vote'; ballot: number; yes: boolean };
+type First = { t: 'create'; name: string; look: string; solo: boolean } | { t: 'join'; code: string; name: string; look: string } | { t: 'queue'; token: string; name: string; look: string } | { t: 'resume'; code: string; token: string };
+type Act = { t: 'start' | 'ready' | 'contest' | 'back' | 'again' | 'report' | 'joker' } | { t: 'configure'; options: Partial<Options> } | { t: 'choose'; theme: string; band: Band } | { t: 'theme'; theme: string }
+  | { t: 'draft'; text: string } | { t: 'lock'; text: string } | { t: 'vote'; ballot: number; yes: boolean } | { t: 'react'; kind: Reaction } | { t: 'look'; look: string };
 
 const ERRORS: Record<string, string> = {
   unknown: "Aucune table n'a ce code. Vérifie-le avec la personne qui t'invite.",
   full: 'Cette table est complète.',
   slow: "Trop d'essais d'affilée. Réessaie dans une minute.",
   gone: "Cette table n'existe plus.",
-  busy: 'Le bistrot a un souci. Réessaie dans un instant.',
+  busy: 'Le serveur a un souci. Réessaie dans un instant.',
   elsewhere: 'Ta partie est ouverte dans un autre onglet.',
 };
 
 let state: State = { link: 'idle', view: null, error: '' }, listener: (s: State) => void = () => {};
 const set = (s: Partial<State>) => { state = { ...state, ...s }; listener(state); };
+let reacted: (id: string, kind: Reaction) => void = () => {};
+export const onReaction = (f: typeof reacted) => { reacted = f; };
 export const subscribe = (f: (s: State) => void) => { listener = f; f(state); };
 
 /** Server time minus ours, so every phone shows the same countdown. */
@@ -54,7 +56,8 @@ function open() {
       tries = 0;
       skew = m.view.now - Date.now();
       set({ link: 'open', view: m.view, error: '' });
-    } else if (m.t === 'error') {
+    } else if (m.t === 'react') reacted(m.id, m.kind);
+    else if (m.t === 'error') {
       const final = !(m.code === 'busy' && seat);
       if (final && m.code === 'signin') { end(); set({ signin: true }); return; }
       if (final) end(ERRORS[m.code] ?? ERRORS.busy);

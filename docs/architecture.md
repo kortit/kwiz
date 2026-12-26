@@ -1,7 +1,7 @@
-# Kwiz — Architecture (v0.2)
+# Farm Quiz — Architecture (v0.2)
 
 > Status: **first version online** since 2026-12-19: private rooms with guests, and solo practice. Google sign-in and the
-> public queue are built, and go online once Kwiz is registered with Google (`infra/google-client-id`). Rules come from
+> public queue are built, and go online once the game is registered with Google (`infra/google-client-id`). Rules come from
 > [game-design.md](game-design.md).
 
 ## 1. What drives the design
@@ -41,7 +41,7 @@ flowchart LR
 | Language | **TypeScript everywhere**, Node 24 | Message types and rules are shared by browser and server. |
 | Frontend | **Vite + Preact**, plain CSS | The bistro page is already plain HTML/CSS/JS. Preact handles the changing parts (card, scores, lobby) and weighs very little. |
 | Server | **Node's own HTTP server + `ws`** | One health page and one WebSocket need no framework. A game framework such as Colyseus adds state syncing we don't need. |
-| Container image | **GitHub Container Registry, public** | Free. Tagged with the commit, but Azure runs it **by digest**, so rewriting a tag changes nothing online. It holds no questions and no secrets. |
+| Container image | **GitHub Container Registry, public** | Free. Tagged with the commit, but Azure runs it **by digest**, so rewriting a tag changes nothing online. It holds no secrets, and none of the question base. Our own tie-break questions (`apps/server/estimates.json`) are in it, and in the public repository, answers included. |
 | Releases | **GitHub Actions, on every push to `main`** | Tests, builds the image, then puts the server and the page online. See §9b. |
 | Infrastructure | **Bicep + `tools/deploy.sh`** | Changes to the Azure resources themselves, from the owner's PC: they hand out rights, so GitHub can't make them. |
 | Region | **France Central**; East US 2 for Static Web Apps | Close to French players. Static Web Apps isn't offered in France Central and West Europe refuses new customers. Its files are served worldwide and hold no player data. |
@@ -58,7 +58,7 @@ can be tested without a server.
 
 | Browser → server | Server → browser |
 |---|---|
-| `create`, `join`, `resume`, `configure`, `start`, `theme`, `band`, `draft`, `lock`, `joker`, `vote`, `contest`, `ready`, `report`, `again`, `leave` | `seat` (the player's token), `view` (everything this player may see, sent again at each change), `error` |
+| `create`, `join`, `resume`, `configure`, `start`, `choose`, `draft`, `lock`, `joker`, `vote`, `contest`, `ready`, `react`, `report`, `again`, `leave` | `seat` (the player's token), `view` (everything this player may see, sent again at each change), `react` (passed on, never stored), `error` |
 
 - Each player receives only what they may see: no accepted answers, and no other player's text before the reveal.
 - Phases carry an end time set by the server. The browser only draws the countdown.
@@ -193,7 +193,7 @@ A second Kwiz (`infra/staging.bicep`), released by every push to the `staging` b
 
 | Done | Next |
 |---|---|
-| Rules, with tests | Register Kwiz with Google |
+| Rules, with tests | Register the game with Google |
 | Private rooms, solo practice, reconnection | Profiles, history, questions already seen |
 | Questions in Cosmos, releases from GitHub | Screen to moderate reports and alias candidates |
 | Robot players for testing | Load test |

@@ -2,6 +2,7 @@ import { CosmosClient } from '@azure/cosmos';
 import { createServer, type IncomingMessage } from 'node:http';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { MAX_TEXT, type Event } from '../../packages/rules/game.ts';
+import { clean, MAX_LOOK } from '../../packages/rules/look.ts';
 import { Accounts } from './accounts.ts';
 import { Hub, type Seat } from './hub.ts';
 import { CosmosStore, LocalStore, managedIdentity } from './store.ts';
@@ -32,6 +33,7 @@ const creates = new Limit(20, 10 * 60_000), joins = new Limit(60, 60_000), conne
 const address = (q: IncomingMessage) => String(q.headers['x-forwarded-for'] ?? '').split(',').at(-1)!.trim() || q.socket.remoteAddress || '';
 
 const str = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : '');
+const lookIn = (m: Record<string, unknown>) => clean(str(m.look, MAX_LOOK));
 const tidyName = (s: string) => s.replace(/[\p{C}<>]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 16);
 
 async function body(q: IncomingMessage): Promise<Record<string, unknown>> {
@@ -48,11 +50,11 @@ async function account(q: IncomingMessage): Promise<[number, object]> {
     const m = await body(q), token = str(m.token, 64);
     switch (q.url) {
       case '/account/signin': { const s = await accounts.signIn(str(m.credential, 6000), str(m.secret, 128)); return s ? [200, s] : [401, {}]; }
-      case '/account/me': {  // who is signed in here, and their new nickname if they changed it
-        const a = await accounts.who(token), name = tidyName(str(m.name, 40));
+      case '/account/me': {  // who is signed in here, and their new nickname or animal if they changed it
+        const a = await accounts.who(token);
         if (!a) return [401, {}];
-        await accounts.rename(a, name);
-        return [200, { name: name || a.name }];
+        const { name, look = '' } = await accounts.update(a, tidyName(str(m.name, 40)), lookIn(m));
+        return [200, { name, look }];
       }
       case '/account/signout': await accounts.signOut(token); return [200, {}];
       case '/account/delete': await accounts.remove(token); return [200, {}];
@@ -92,12 +94,11 @@ function serve(ws: WebSocket, ip: string) {
   let seat: Seat | null = null, busy = false, heard = Date.now();
   const rate = new Limit(60, 5000);
   const error = (code: string) => ws.send(JSON.stringify({ t: 'error', code }));
-  const queue = async (token: string, name: string) => {
-    const a = await accounts.who(token);
-    if (!a) return 'signin';
-    name = tidyName(name) || a.name || 'Invité';
-    await accounts.rename(a, name);
-    return ws.readyState === ws.OPEN ? hub.queue(ws, a.id, name) : 'gone';
+  const queue = async (token: string, name: string, look: string) => {
+    const known = await accounts.who(token);
+    if (!known) return 'signin';
+    const a = await accounts.update(known, tidyName(name) || known.name || 'Invité', look);
+    return ws.readyState === ws.OPEN ? hub.queue(ws, a.id, a.name, a.look) : 'gone';
   };
   const take = (s: Seat | string) => {
     if (typeof s === 'string') error(s);
@@ -120,9 +121,9 @@ function serve(ws: WebSocket, ip: string) {
       busy = true;
       try {
         const code = str(m.code, 12).toUpperCase().replace(/[^A-Z0-9]/g, '');
-        if (m.t === 'create') take(creates.ok(ip) ? hub.create(ws, str(m.name, 40), m.solo === true) : 'slow');
-        else if (m.t === 'join') take(joins.ok(ip) ? await hub.join(ws, code, str(m.name, 40)) : 'slow');
-        else if (m.t === 'queue') take(joins.ok(ip) ? await queue(str(m.token, 64), str(m.name, 40)) : 'slow');
+        if (m.t === 'create') take(creates.ok(ip) ? hub.create(ws, str(m.name, 40), m.solo === true, lookIn(m)) : 'slow');
+        else if (m.t === 'join') take(joins.ok(ip) ? await hub.join(ws, code, str(m.name, 40), lookIn(m)) : 'slow');
+        else if (m.t === 'queue') take(joins.ok(ip) ? await queue(str(m.token, 64), str(m.name, 40), lookIn(m)) : 'slow');
         else if (m.t === 'resume') take(joins.ok(ip) ? await hub.resume(ws, code, str(m.token, 64)) : 'slow');
       } catch (e) { console.error('seat', (e as Error).message); error('busy'); } finally { busy = false; }
       return;
@@ -137,11 +138,13 @@ function serve(ws: WebSocket, ip: string) {
     switch (m.t) {
       case 'start': case 'ready': case 'contest': case 'back': case 'again': case 'joker': e = { t: m.t, id }; break;
       case 'configure': e = { t: 'configure', id, options: m.options && typeof m.options === 'object' ? m.options : {} }; break;
+      case 'look': e = { t: 'look', id, look: lookIn(m) }; break;
       case 'theme': e = { t: 'theme', id, theme: str(m.theme, 20) }; break;
-      case 'band': e = { t: 'band', id, band: str(m.band, 20) as never }; break;
+      case 'choose': e = { t: 'choose', id, theme: str(m.theme, 20), band: str(m.band, 20) as never }; break;
       case 'draft': e = { t: 'draft', id, text: str(m.text, MAX_TEXT) }; break;
       case 'lock': e = { t: 'lock', id, text: str(m.text, MAX_TEXT) }; break;
       case 'vote': e = { t: 'vote', id, ballot: Number(m.ballot), yes: m.yes === true }; break;
+      case 'react': hub.react(seat, str(m.kind, 10)); return;
       case 'report': hub.report(seat); return;
       case 'leave': hub.leave(seat); seat = null; return;
     }

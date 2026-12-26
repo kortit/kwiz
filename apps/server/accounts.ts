@@ -3,7 +3,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { createRemoteJWKSet, errors, jwtVerify, type JWTVerifyGetKey } from 'jose';
 import type { Store } from './store.ts';
 
-export interface Account { id: string; name: string; since: number }
+export interface Account { id: string; name: string; look?: string; since: number }
 export interface Session { account: string; since: number }
 
 const sha = (s: string, as: 'hex' | 'base64url') => createHash('sha256').update(s).digest(as);
@@ -41,7 +41,7 @@ export class Accounts {
     if (!account) await this.store.saveAccount(account = { id, name: '', since: Date.now() });
     const token = randomBytes(32).toString('base64url');
     await this.store.saveSession(sha(token, 'hex'), { account: id, since: account.since });
-    return { token, name: account.name };
+    return { token, name: account.name, look: account.look ?? '' };
   }
 
   async who(token: string): Promise<Account | null> {
@@ -50,8 +50,11 @@ export class Accounts {
     return a && a.since === s.since ? a : null;  // sessions die with a deleted account, even if the person comes back
   }
 
-  async rename(a: Account, name: string) {
-    if (name && name !== a.name) await this.store.saveAccount({ ...a, name });
+  /** Saves a new nickname or animal. Empty means unchanged. */
+  async update(a: Account, name: string, look = ''): Promise<Account> {
+    const b = { ...a, name: name || a.name, ...(look && { look }) };
+    if (b.name !== a.name || b.look !== a.look) await this.store.saveAccount(b);
+    return b;
   }
   signOut(token: string) { return this.store.dropSession(sha(token, 'hex')); }
   async remove(token: string) {

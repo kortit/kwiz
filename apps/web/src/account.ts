@@ -30,7 +30,7 @@ export async function goToGoogle(then: Then) {
   })}`);
 }
 
-export type Back = ({ name: string } | { error: string }) & { then: Then };
+export type Back = ({ name: string; look: string } | { error: string }) & { then: Then };
 interface Trip { state: string; secret: string; then: Then }
 /** Called once when the page opens. Returns null unless we are coming back from Google. */
 export function backFromGoogle(): Promise<Back> | null {
@@ -41,29 +41,29 @@ export function backFromGoogle(): Promise<Back> | null {
   try { trip = JSON.parse(sessionStorage.getItem(TRIP) ?? 'null'); sessionStorage.removeItem(TRIP); } catch { /* private mode */ }
   return finish(p, trip).then(r => ({ ...r, then: trip?.then ?? 'menu' }));
 }
-async function finish(p: URLSearchParams, trip: Trip | null): Promise<{ name: string } | { error: string }> {
+async function finish(p: URLSearchParams, trip: Trip | null): Promise<{ name: string; look: string } | { error: string }> {
   if (p.get('error') === 'access_denied') return { error: 'Connexion annulée.' };
   const failed = { error: "La connexion avec Google n'a pas marché. Réessaie." }, credential = p.get('id_token');
   if (!trip || trip.state !== p.get('state') || !credential) return failed;
   for (let i = 0; i < 3; i++) {
     const r = await post('signin', { credential, secret: trip.secret }).catch(() => null);
     if (r?.ok) {
-      const m = await r.json() as { token: string; name: string };
+      const m = await r.json() as { token: string; name: string; look: string };
       token = m.token;
       try { localStorage.setItem(KEY, token); } catch { /* private mode */ }
-      return { name: m.name };
+      return { name: m.name, look: m.look };
     }
     if (r && r.status < 500) return failed;
     await new Promise(f => setTimeout(f, 1000 * (i + 1)));  // the server may still be waking up
   }
-  return { error: 'Le bistrot a un souci. Réessaie dans un instant.' };
+  return { error: 'Le serveur a un souci. Réessaie dans un instant.' };
 }
 
-/** Asks the server who we are, and saves a new nickname if there is one. Null if it can't tell right now. */
-export async function me(name = ''): Promise<{ name: string } | 'expired' | null> {
-  const t = token, r = await post('me', { token: t, name }).catch(() => null);
+/** Asks the server who we are, and saves a new nickname or animal if there is one. Null if it can't tell right now. */
+export async function me(name = '', look = ''): Promise<{ name: string; look: string } | 'expired' | null> {
+  const t = token, r = await post('me', { token: t, name, look }).catch(() => null);
   if (r?.status === 401 && t === token) { forget(); return 'expired'; }
-  return r?.ok && t === token ? await r.json() as { name: string } : null;
+  return r?.ok && t === token ? await r.json() as { name: string; look: string } : null;
 }
 
 export function signOut() { const t = token; forget(); void post('signout', { token: t }).catch(() => {}); }
