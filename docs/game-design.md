@@ -182,7 +182,7 @@ sees "*Cinéma, difficile, 4 points*" with the question.
 - No action needs precision or a hover, so mobile and desktop players are on equal terms. This is another reason
   to have no speed scoring, since typing on a phone is slower.
 
-## 11. Visual direction: a farm in the mist *(on trial)*
+## 11. Visual direction: a farm in the mist *(decided)*
 
 Farm Quiz takes place in one misty meadow: grey-green hills, dark green, cream and mud brown. Animals have simple
 shapes and natural coats, with no cartoon faces. Titles are in Caprasimo, text in Figtree.
@@ -199,7 +199,7 @@ shapes and natural coats, with no cartoon faces. Titles are in Caprasimo, text i
 - Reduced-motion settings turn off every animation.
 
 Earlier looks stay for reference only: a daytime bistro (`art/bistrot`, `prototypes/bistrot`) and a bar at night
-called Lampo (`art/tournee`), which is still the live one.
+called Lampo (`art/tournee`).
 
 ## 12. Decisions log
 
@@ -215,8 +215,8 @@ called Lampo (`art/tournee`), which is still the live one.
 | 2026-12-24 | Visual direction | A sober bar at night, replaces the first bistro. Each player is a lamp and a glass, each theme a bottle that fills with mastery. Scenes in `art/tournee/` |
 | 2026-12-24 | Name | **Lampo**, a flash in Italian, with a lamp in it: a player's lamp stays lit when they are right. "Kwiz" was a draft name; it only remains in Azure resources, browser storage keys and the repository, which players never see |
 | 2026-12-24 | Theme choice | Counted in laps, so everyone chooses equally often |
-| 2026-12-26 | Visual direction | A misty farm with an animal for each player, to customise. Replaces the bar at night once released |
-| 2026-12-26 | Name | **Farm Quiz**, working name. It says what the game is |
+| 2026-12-26 | Visual direction | A misty farm with an animal for each player, to customise. Replaces the bar at night |
+| 2026-12-26 | Name | **Farm Quiz**, at farmquiz.app. It says what the game is |
 | 2026-12-24 | Finale | *La dernière tournée*: the table votes for the theme, points count double |
 | 2026-12-24 | Joker bonus | Paid by the share of opponents who fail, no longer +2 for each |
 | 2026-12-24 | Jokers per game | Two each instead of three |
