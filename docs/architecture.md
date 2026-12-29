@@ -147,8 +147,12 @@ Three test servers on each version, 12 wake-ups each, from a PC in France.
 | Stays up with one HTTP request a minute | yes | yes |
 | Works with a personal Microsoft account | yes | yes, through the API |
 
-**Decision: Express.** The menu is on screen while the server wakes. Express has no custom domains yet, so the page
-keeps its `azurestaticapps.net` address.
+**Decision: Express.** The menu is on screen while the server wakes. Express has no custom domains yet, so the game
+server keeps its Azure address. Players never see it.
+
+**The page's own address is `farmquiz.app`.** It is linked once, by hand, in the `kwiz` static site's *Custom domains*
+page: a TXT record at the registrar proves we own the name, then an ALIAS record points it to the `azurestaticapps.net`
+address, which keeps working. The game server (`ALLOWED_ORIGINS`) and Google's sign-in settings must both list it.
 
 ## 9b. Releases and who can make them
 

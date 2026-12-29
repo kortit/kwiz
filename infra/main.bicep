@@ -7,6 +7,8 @@ param adminId string
 param image string = ''
 @description('Public identifier of Kwiz at Google. Empty: no sign-in, so no public play.')
 param googleClientId string = trim(loadTextContent('google-client-id'))
+@description('Our own address for the page, linked to it by hand: see docs/architecture.md.')
+param domain string = 'farmquiz.app'
 @description('GitHub repository whose main branch may publish new versions, through its "production" environment. GitHub names it with the owner\'s and the repository\'s numeric ids, so a renamed or recreated repository with the same name is not trusted.')
 param githubRepo string = 'kortit@71223585/kwiz@1503351623'
 param budgetStart string = '${utcNow('yyyy-MM')}-01'
@@ -133,7 +135,7 @@ resource app 'Microsoft.App/containerApps@2026-03-02-preview' = if (!empty(image
           { name: 'COSMOS_ENDPOINT', value: cosmos.properties.documentEndpoint }
           { name: 'AZURE_CLIENT_ID', value: identity.properties.clientId }
           { name: 'GOOGLE_CLIENT_ID', value: googleClientId }
-          { name: 'ALLOWED_ORIGINS', value: 'https://${site.properties.defaultHostname}' }
+          { name: 'ALLOWED_ORIGINS', value: 'https://${site.properties.defaultHostname},https://${domain}' }
         ]
       }]
       scale: { minReplicas: 0, maxReplicas: 1 } // rooms live in memory: never more than one copy
