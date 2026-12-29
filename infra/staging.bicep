@@ -6,6 +6,8 @@ param webLocation string = 'eastus2'
 param image string
 @description('Public identifier of Kwiz at Google. Google must also accept the staging address.')
 param googleClientId string = trim(loadTextContent('google-client-id'))
+@description('Our own address for the staging page, linked to it by hand: see docs/architecture.md.')
+param domain string = 'staging.farmquiz.app'
 @description('Same as in main.bicep. Only the "staging" environment is trusted here.')
 param githubRepo string = 'kortit@71223585/kwiz@1503351623'
 
@@ -94,7 +96,7 @@ resource app 'Microsoft.App/containerApps@2026-03-02-preview' = {
           { name: 'COSMOS_PREFIX', value: prefix }
           { name: 'AZURE_CLIENT_ID', value: identity.properties.clientId }
           { name: 'GOOGLE_CLIENT_ID', value: googleClientId }
-          { name: 'ALLOWED_ORIGINS', value: 'https://${site.properties.defaultHostname}' }
+          { name: 'ALLOWED_ORIGINS', value: 'https://${site.properties.defaultHostname},https://${domain}' }
         ]
       }]
       scale: { minReplicas: 0, maxReplicas: 1 } // rooms live in memory: never more than one copy

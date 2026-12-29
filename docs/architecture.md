@@ -192,6 +192,7 @@ A second Kwiz (`infra/staging.bicep`), released by every push to the `staging` b
 - **Trying another question base** needs a container of its own: staging can't write to `questions`.
 - **Changing its Azure resources:** on the `staging` branch, `bash tools/deploy.sh staging`.
 - The page and server are public, like the real ones.
+- **Its address is `staging.farmquiz.app`**: a CNAME record at the registrar, linked by hand to the `kwiz-staging` static site.
 
 ## 10. What exists, and what comes next
 
